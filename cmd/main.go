@@ -1,0 +1,33 @@
+package main
+
+import (
+	"go-blog-back/internal/config"
+	"go-blog-back/internal/middlewares"
+	"go-blog-back/internal/routes"
+	"go-blog-back/pkg/logger"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+)
+
+func init() {
+	// Initialize configuration and database connections
+	config.Init()
+}
+
+func main() {
+	// Initialize router
+	r := gin.Default()
+
+	// Register middleware
+	r.Use(middlewares.CORS())
+
+	// Register routes
+	routes.PingRoute(r)
+	routes.UserRoute(r)
+
+	logger.Logger.Info("Server starting on port 8080")
+	if err := r.Run(":8080"); err != nil {
+		logger.Logger.Fatal("Failed to start server", zap.Error(err))
+	}
+}

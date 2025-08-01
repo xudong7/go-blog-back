@@ -1,0 +1,12 @@
+database:
+  mysql:
+    host: "localhost"
+    port: 3306
+    user: "root"
+    password: "password"
+    database: "blog_db"
+  redis:
+    host: "localhost"
+    port: 6379
+    password: ""
+    db: 0
