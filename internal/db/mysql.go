@@ -2,6 +2,7 @@ package db
 
 import (
 	"fmt"
+	"go-blog-back/internal/models"
 	"go-blog-back/pkg/logger"
 
 	"github.com/spf13/viper"
@@ -31,4 +32,11 @@ func InitMysqlDB() {
 	if err != nil {
 		logger.Logger.Fatal("Failed to connect to MySQL", zap.Error(err))
 	}
+
+	// AutoMigrate models
+	if err := mysqlDB.AutoMigrate(&models.User{}); err != nil {
+		logger.Logger.Fatal("Failed to migrate database", zap.Error(err))
+	}
+
+	logger.Logger.Info("Database migrated successfully")
 }

@@ -25,6 +25,7 @@ func main() {
 	// Register routes
 	routes.PingRoute(r)
 	routes.UserRoute(r)
+	routes.AuthRoute(r)
 
 	logger.Logger.Info("Server starting on port 8080")
 	if err := r.Run(":8080"); err != nil {
