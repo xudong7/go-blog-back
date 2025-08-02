@@ -68,6 +68,7 @@ go-blog-back/
 │   │   └── gzip_middleware.go     # Gzip 压缩中间件
 │   ├── models/            # 数据模型
 │   │   ├── blog.go        # 博客模型
+│   │   ├── responses.go   # 安全响应类型
 │   │   └── user.go        # 用户模型
 │   ├── repositories/      # 数据访问层
 │   │   ├── blog_repository.go    # 博客数据访问
@@ -231,12 +232,14 @@ func GetUserByID(id int) (*models.User, error) {
 业务逻辑层，处理业务规则和 Redis 集成：
 
 ```go
-func GetUserByID(id int) (*models.User, error) {
+func GetUserByID(id int) (*models.SafeUser, error) {
     user, err := repositories.GetUserByID(id)
     if err != nil {
         return nil, err
     }
-    return user, nil
+    // 返回安全的用户响应，排除敏感信息
+    safeUser := user.ToSafeUser()
+    return &safeUser, nil
 }
 ```
 
@@ -349,6 +352,136 @@ authorID := int(id)
 - **哈希**: 使用 bcrypt 默认成本进行密码哈希
 - **验证**: 注册时强密码要求
 - **邮箱验证**: 6 位验证码，5 分钟过期，防止虚假账户
+
+### 敏感信息保护
+
+#### 安全响应类型
+项目使用专门的安全响应类型来防止敏感信息泄露：
+
+```go
+// 安全用户响应类型（排除 password 和 email）
+type SafeUser struct {
+    ID        int       `json:"id"`
+    Username  string    `json:"username"`
+    Nickname  string    `json:"nickname"`
+    Bio       string    `json:"bio"`
+    Avatar    string    `json:"avatar"`
+    Role      int       `json:"role"`
+    Status    int       `json:"status"`
+    CreatedAt time.Time `json:"created_at"`
+    UpdatedAt time.Time `json:"updated_at"`
+}
+
+// 安全博客响应类型（包含安全的作者信息）
+type SafeBlog struct {
+    ID        int       `json:"id"`
+    Title     string    `json:"title"`
+    Content   string    `json:"content"`
+    Summary   string    `json:"summary"`
+    AuthorID  int       `json:"author_id"`
+    Author    SafeUser  `json:"author"`
+    Status    int       `json:"status"`
+    ViewCount int       `json:"view_count"`
+    CreatedAt time.Time `json:"created_at"`
+    UpdatedAt time.Time `json:"updated_at"`
+}
+```
+
+#### 转换方法
+模型提供自动转换方法：
+
+```go
+// 用户模型转换
+func (u *User) ToSafeUser() SafeUser {
+    return SafeUser{
+        ID:        u.ID,
+        Username:  u.Username,
+        Nickname:  u.Nickname,
+        Bio:       u.Bio,
+        Avatar:    u.Avatar,
+        Role:      u.Role,
+        Status:    u.Status,
+        CreatedAt: u.CreatedAt,
+        UpdatedAt: u.UpdatedAt,
+    }
+}
+
+// 博客模型转换
+func (b *Blog) ToSafeBlog() SafeBlog {
+    return SafeBlog{
+        ID:        b.ID,
+        Title:     b.Title,
+        Content:   b.Content,
+        Summary:   b.Summary,
+        AuthorID:  b.AuthorID,
+        Author:    b.Author.ToSafeUser(),
+        Status:    b.Status,
+        ViewCount: b.ViewCount,
+        CreatedAt: b.CreatedAt,
+        UpdatedAt: b.UpdatedAt,
+    }
+}
+```
+
+#### API 响应示例
+所有用户相关的 API 响应都使用安全类型：
+
+```json
+// 用户登录响应
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "user": {
+      "id": 1,
+      "username": "john_doe",
+      "nickname": "John",
+      "bio": "Software developer",
+      "avatar": "https://example.com/avatar.jpg",
+      "role": 0,
+      "status": 1,
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-01T00:00:00Z"
+    }
+  }
+}
+
+// 博客响应
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "id": 1,
+    "title": "My First Blog",
+    "content": "Blog content here...",
+    "summary": "A brief summary",
+    "author_id": 1,
+    "author": {
+      "id": 1,
+      "username": "john_doe",
+      "nickname": "John",
+      "bio": "Software developer",
+      "avatar": "https://example.com/avatar.jpg",
+      "role": 0,
+      "status": 1,
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-01T00:00:00Z"
+    },
+    "status": 1,
+    "view_count": 42,
+    "created_at": "2024-01-01T00:00:00Z",
+    "updated_at": "2024-01-01T00:00:00Z"
+  }
+}
+```
+
+#### 实现原则
+- **不修改原始模型**: 保持 `User` 和 `Blog` 模型不变，确保数据库操作正常
+- **服务层转换**: 在服务层自动将模型转换为安全响应类型
+- **选择性赋值**: 只将安全的字段赋值给响应类型
+- **类型安全**: 使用强类型确保编译时检查
+- **一致应用**: 所有用户相关的 API 都使用相同的安全模式
 
 ### 输入验证
 
@@ -574,6 +707,15 @@ func GetBlog(ctx *gin.Context) {
 3. **输入验证**: 使用 Gin 绑定标签验证所有输入
 4. **错误处理**: 实现适当的错误处理和日志记录
 5. **权限检查**: 验证用户权限和角色
+6. **敏感信息保护**: 使用安全响应类型，确保 API 响应不包含敏感信息
+
+#### 敏感信息保护开发流程
+
+1. **定义安全响应类型**: 在 `internal/models/responses.go` 中定义安全类型
+2. **实现转换方法**: 为模型添加 `ToSafeXXX()` 转换方法
+3. **更新服务层**: 修改服务方法返回安全类型而不是原始模型
+4. **测试响应**: 验证 API 响应不包含敏感信息
+5. **文档更新**: 更新 API 文档反映新的响应结构
 
 ### 3. 数据库操作
 
@@ -895,8 +1037,9 @@ security(blog): 修复博客创建中的用户ID操纵漏洞
 5. **错误处理**: 统一使用 response 包处理错误响应
 6. **代码规范**: 严格按照项目代码规范进行开发
 7. **安全开发**: 遵循安全开发指南，使用 JWT 上下文
-8. **性能优化**: 合理使用 Redis 缓存和批量操作
-9. **监控调试**: 使用监控面板检查系统状态
+8. **敏感信息保护**: 所有 API 响应必须使用安全响应类型，绝不返回敏感信息
+9. **性能优化**: 合理使用 Redis 缓存和批量操作
+10. **监控调试**: 使用监控面板检查系统状态
 
 ## 生产环境部署
 

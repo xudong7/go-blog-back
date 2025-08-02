@@ -46,8 +46,15 @@ This is a production-ready Go blog backend following clean architecture principl
    - Standardized responses via `pkg/response` package
    - Consistent JSON response format with code, message, and data fields
    - Helper functions for common HTTP status codes
+   - **Sensitive Data Protection**: API responses exclude sensitive user information (password, email) using safe response types
 
-5. **Redis Caching and Counting System**:
+5. **Security Response Types**:
+   - **SafeUser**: Secure user response type that excludes `password` and `email` fields
+   - **SafeBlog**: Secure blog response type that includes only safe author information
+   - **Conversion Methods**: `ToSafeUser()`, `ToSafeBlog()`, `ToSafeUserSlice()`, `ToSafeBlogSlice()`
+   - **Location**: `internal/models/responses.go`
+
+6. **Redis Caching and Counting System**:
    - **Blog View Counting**: Uses Redis to cache blog view counts for high performance
    - **Key Pattern**: `blog:view:{blog_id}` for storing individual blog view counts
    - **Automatic Sync**: Background service syncs Redis counts to MySQL every 5 minutes
@@ -56,12 +63,12 @@ This is a production-ready Go blog backend following clean architecture principl
    - **Cache Expiration**: 7-day TTL to prevent memory leaks
    - **Manual Sync**: Available via `POST /api/v1/blogs/sync-view-counts`
 
-6. **Email Verification System**:
+7. **Email Verification System**:
    - **Key Pattern**: `verify:{username}:{email}` for verification codes
    - **Expiration**: 5-minute TTL for verification codes
    - **Automatic Cleanup**: Redis key deletion after successful verification
 
-7. **Middleware System**:
+8. **Middleware System**:
    - **JWT Authentication**: Three-tier authentication middleware (Required, Optional, Admin-only)
    - **CORS Middleware**: Handles cross-origin requests with proper headers
    - **Gzip Compression**: Automatically compresses response data for supported clients
@@ -227,6 +234,42 @@ authorID := int(id)
 - **Validation**: Strong password requirements in registration
 - **Email Verification**: 6-digit code with 5-minute expiration prevents fake accounts
 
+### Sensitive Data Protection
+
+- **Safe Response Types**: All API responses use `SafeUser` and `SafeBlog` types that exclude sensitive information
+- **Excluded Fields**: User responses never include `password` or `email` fields
+- **Model Preservation**: Original `User` and `Blog` models remain unchanged for database operations
+- **Selective Assignment**: Conversion methods selectively assign only safe fields to response types
+- **Automatic Conversion**: Service layer methods automatically convert models to safe response types
+
+**Security Implementation**:
+```go
+// Service layer automatically returns safe types
+func GetUserByID(id int) (*models.SafeUser, error) {
+    user, err := repositories.GetUserByID(id)
+    if err != nil {
+        return nil, err
+    }
+    safeUser := user.ToSafeUser()
+    return &safeUser, nil
+}
+```
+
+**Safe User Response Structure**:
+```json
+{
+  "id": 1,
+  "username": "john_doe",
+  "nickname": "John",
+  "bio": "Software developer",
+  "avatar": "https://example.com/avatar.jpg",
+  "role": 0,
+  "status": 1,
+  "created_at": "2024-01-01T00:00:00Z",
+  "updated_at": "2024-01-01T00:00:00Z"
+}
+```
+
 ## Code Standards
 
 ### Language Requirements
@@ -385,8 +428,16 @@ security(blog): fix user ID manipulation in blog creation
 - Use transactions for multi-step operations
 - Optimize queries with proper indexing
 
+### Sensitive Data Handling
+- **Always use SafeUser for API responses**: Never return raw User models
+- **Service layer conversion**: Convert models to safe types in service methods
+- **Repository layer isolation**: Keep repositories working with full models
+- **Consistent security**: Apply the same pattern to all user-related data
+- **Testing security**: Verify that sensitive fields are never exposed in API responses
+
 ### Testing
 - Test both success and error scenarios
 - Mock external dependencies (Redis, database)
 - Test middleware functionality
 - Include integration tests for API endpoints
+- **Security testing**: Verify that sensitive data is not leaked in responses

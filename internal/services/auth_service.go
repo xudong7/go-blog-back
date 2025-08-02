@@ -50,8 +50,8 @@ type VerifyEmailRequest struct {
 
 // AuthResponse 表示认证响应
 type AuthResponse struct {
-	Token string       `json:"token"`
-	User  *models.User `json:"user"`
+	Token string          `json:"token"`
+	User  models.SafeUser `json:"user"`
 }
 
 // RegisterUser 通过发送验证码注册新用户
@@ -133,7 +133,7 @@ func LoginUser(req *LoginRequest) (*AuthResponse, error) {
 
 	return &AuthResponse{
 		Token: token,
-		User:  user,
+		User:  user.ToSafeUser(),
 	}, nil
 }
 
@@ -145,12 +145,20 @@ func generateJWTToken(user *models.User) (string, error) {
 		"email":    user.Email,
 		"role":     user.Role,
 		"status":   user.Status,
-		"exp":      time.Now().Add(time.Hour * 24).Unix(), // 24小时过期
+		"exp":      time.Now().Add(getJWTExpiration()).Unix(),
 		"iat":      time.Now().Unix(),
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	return token.SignedString(getJWTSecret())
+}
+
+func getJWTExpiration() time.Duration {
+	expiration := viper.GetInt("jwt.expiration_hours")
+	if expiration <= 0 {
+		return 24 * time.Hour // 默认24小时
+	}
+	return time.Duration(expiration) * time.Hour
 }
 
 // ValidateToken 验证JWT令牌并返回声明
@@ -232,7 +240,7 @@ func VerifyEmail(req *VerifyEmailRequest) (*AuthResponse, error) {
 
 	return &AuthResponse{
 		Token: token,
-		User:  user,
+		User:  user.ToSafeUser(),
 	}, nil
 }
 

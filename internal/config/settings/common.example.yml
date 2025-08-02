@@ -23,3 +23,4 @@ email:
 
 jwt:
   secret: "your-jwt-secret-key-here"
+  expiration_hours: 24

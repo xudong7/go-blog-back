@@ -6,10 +6,13 @@ import (
 )
 
 // 根据ID获取用户信息
-func GetUserByID(id int) (*models.User, error) {
+func GetUserByID(id int) (*models.SafeUser, error) {
 	user, err := repositories.GetUserByID(id)
 	if err != nil {
 		return nil, err
 	}
-	return user, nil
+	
+	// 返回安全的用户响应
+	safeUser := user.ToSafeUser()
+	return &safeUser, nil
 }

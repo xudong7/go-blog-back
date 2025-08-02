@@ -20,14 +20,14 @@ type BlogUpdateRequest struct {
 }
 
 type BlogListResponse struct {
-	Blogs []models.Blog `json:"blogs"`
-	Total int64         `json:"total"`
-	Page  int           `json:"page"`
-	Limit int           `json:"limit"`
+	Blogs []models.SafeBlog `json:"blogs"`
+	Total int64             `json:"total"`
+	Page  int               `json:"page"`
+	Limit int               `json:"limit"`
 }
 
 // 创建博客
-func CreateBlog(req *BlogCreateRequest, authorID int) (*models.Blog, error) {
+func CreateBlog(req *BlogCreateRequest, authorID int) (*models.SafeBlog, error) {
 	blog := &models.Blog{
 		Title:    req.Title,
 		Content:  req.Content,
@@ -41,11 +41,18 @@ func CreateBlog(req *BlogCreateRequest, authorID int) (*models.Blog, error) {
 	}
 
 	// 重新加载博客数据
-	return repositories.GetBlogByID(blog.ID)
+	blog, err := repositories.GetBlogByID(blog.ID)
+	if err != nil {
+		return nil, err
+	}
+	
+	// 返回安全的博客响应
+	safeBlog := blog.ToSafeBlog()
+	return &safeBlog, nil
 }
 
 // 根据ID获取博客并增加浏览量
-func GetBlogByID(id int) (*models.Blog, error) {
+func GetBlogByID(id int) (*models.SafeBlog, error) {
 	blog, err := repositories.GetBlogByID(id)
 	if err != nil {
 		return nil, err
@@ -60,7 +67,9 @@ func GetBlogByID(id int) (*models.Blog, error) {
 	// 增加浏览量
 	go IncrementBlogViewCount(id)
 
-	return blog, nil
+	// 返回安全的博客响应
+	safeBlog := blog.ToSafeBlog()
+	return &safeBlog, nil
 }
 
 // 获取博客列表（分页）
@@ -95,8 +104,11 @@ func GetBlogs(page, limit int, status *int) (*BlogListResponse, error) {
 		}
 	}
 
+	// 转换为安全的博客响应
+	safeBlogs := models.ToSafeBlogSlice(blogs)
+
 	return &BlogListResponse{
-		Blogs: blogs,
+		Blogs: safeBlogs,
 		Total: total,
 		Page:  page,
 		Limit: limit,
@@ -135,8 +147,11 @@ func GetBlogsByAuthor(authorID, page, limit int) (*BlogListResponse, error) {
 		}
 	}
 
+	// 转换为安全的博客响应
+	safeBlogs := models.ToSafeBlogSlice(blogs)
+
 	return &BlogListResponse{
-		Blogs: blogs,
+		Blogs: safeBlogs,
 		Total: total,
 		Page:  page,
 		Limit: limit,
@@ -144,7 +159,7 @@ func GetBlogsByAuthor(authorID, page, limit int) (*BlogListResponse, error) {
 }
 
 // 更新博客
-func UpdateBlog(id int, req *BlogUpdateRequest) (*models.Blog, error) {
+func UpdateBlog(id int, req *BlogUpdateRequest) (*models.SafeBlog, error) {
 	blog, err := repositories.GetBlogByID(id)
 	if err != nil {
 		return nil, err
@@ -167,7 +182,15 @@ func UpdateBlog(id int, req *BlogUpdateRequest) (*models.Blog, error) {
 		return nil, err
 	}
 
-	return repositories.GetBlogByID(blog.ID)
+	// 重新加载博客数据
+	blog, err = repositories.GetBlogByID(blog.ID)
+	if err != nil {
+		return nil, err
+	}
+	
+	// 返回安全的博客响应
+	safeBlog := blog.ToSafeBlog()
+	return &safeBlog, nil
 }
 
 // 删除博客
