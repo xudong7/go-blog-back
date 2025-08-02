@@ -22,6 +22,7 @@ func main() {
 
 	// Register middleware
 	r.Use(middlewares.CORS())
+	r.Use(middlewares.Gzip())
 
 	// Register routes
 	routes.PingRoute(r)

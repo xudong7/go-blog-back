@@ -2,6 +2,7 @@ package routes
 
 import (
 	"go-blog-back/internal/handlers"
+	"go-blog-back/internal/middlewares"
 
 	"github.com/gin-gonic/gin"
 )
@@ -11,17 +12,17 @@ func BlogRoute(r *gin.Engine) {
 	{
 		blogGroup := v1Group.Group("/blogs")
 		{
-			blogGroup.POST("", handlers.CreateBlog)                          // 创建博客
-			blogGroup.GET("", handlers.GetBlogs)                             // 获取博客列表
-			blogGroup.GET("/:id", handlers.GetBlogByID)                      // 获取单个博客
-			blogGroup.PUT("/:id", handlers.UpdateBlog)                       // 更新博客
-			blogGroup.DELETE("/:id", handlers.DeleteBlog)                    // 删除博客
-			blogGroup.POST("/sync-view-counts", handlers.SyncBlogViewCounts) // 同步浏览计数
+			blogGroup.POST("", middlewares.AuthMiddleware(), handlers.CreateBlog)                          // 创建博客 - 需要认证
+			blogGroup.GET("", middlewares.OptionalAuthMiddleware(), handlers.GetBlogs)                     // 获取博客列表 - 可选认证
+			blogGroup.GET("/:id", middlewares.OptionalAuthMiddleware(), handlers.GetBlogByID)              // 获取单个博客 - 可选认证
+			blogGroup.PUT("/:id", middlewares.AuthMiddleware(), handlers.UpdateBlog)                       // 更新博客 - 需要认证
+			blogGroup.DELETE("/:id", middlewares.AuthMiddleware(), handlers.DeleteBlog)                    // 删除博客 - 需要认证
+			blogGroup.POST("/sync-view-counts", middlewares.AuthMiddleware(), handlers.SyncBlogViewCounts) // 同步浏览计数 - 需要认证
 		}
 
 		authorGroup := v1Group.Group("/authors")
 		{
-			authorGroup.GET("/:author_id/blogs", handlers.GetBlogsByAuthor) // 获取作者的博客列表
+			authorGroup.GET("/:author_id/blogs", middlewares.OptionalAuthMiddleware(), handlers.GetBlogsByAuthor) // 获取作者的博客列表 - 可选认证
 		}
 	}
 }

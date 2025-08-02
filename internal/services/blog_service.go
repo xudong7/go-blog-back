@@ -6,11 +6,10 @@ import (
 )
 
 type BlogCreateRequest struct {
-	Title    string `json:"title" binding:"required,min=1,max=255"`
-	Content  string `json:"content" binding:"required,min=1"`
-	Summary  string `json:"summary"`
-	AuthorID int    `json:"author_id" binding:"required"`
-	Status   int    `json:"status" binding:"omitempty,oneof=0 1 2"`
+	Title   string `json:"title" binding:"required,min=1,max=255"`
+	Content string `json:"content" binding:"required,min=1"`
+	Summary string `json:"summary"`
+	Status  int    `json:"status" binding:"omitempty,oneof=0 1 2"`
 }
 
 type BlogUpdateRequest struct {
@@ -28,12 +27,12 @@ type BlogListResponse struct {
 }
 
 // 创建博客
-func CreateBlog(req *BlogCreateRequest) (*models.Blog, error) {
+func CreateBlog(req *BlogCreateRequest, authorID int) (*models.Blog, error) {
 	blog := &models.Blog{
 		Title:    req.Title,
 		Content:  req.Content,
 		Summary:  req.Summary,
-		AuthorID: req.AuthorID,
+		AuthorID: authorID,
 		Status:   req.Status,
 	}
 

@@ -15,19 +15,32 @@ POST /api/v1/blogs
 	{
 		"title": "My First Blog",
 		"content": "This is the content of my first blog.",
-		"author_id": 1,
 		"status": 1,
 		"summary": "A brief summary of my first blog." // 可选
 	}
 */
 func CreateBlog(ctx *gin.Context) {
+	// 从JWT上下文中获取用户ID
+	userID, exists := ctx.Get("user_id")
+	if !exists {
+		response.Unauthorized(ctx)
+		return
+	}
+
+	// 转换用户ID为int类型
+	authorID, ok := userID.(float64)
+	if !ok {
+		response.InternalServerError(ctx)
+		return
+	}
+
 	var req services.BlogCreateRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(ctx, "Invalid request data")
 		return
 	}
 
-	blog, err := services.CreateBlog(&req)
+	blog, err := services.CreateBlog(&req, int(authorID))
 	if err != nil {
 		response.InternalServerError(ctx)
 		return

@@ -3,23 +3,30 @@ package handlers
 import (
 	"go-blog-back/internal/services"
 	"go-blog-back/pkg/response"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 )
 
 /*
-获取指定id的用户信息
-GET /api/v1/users/:id
+获取登錄用戶的信息
+GET /api/v1/users/profile
 */
-func GetUserByID(ctx *gin.Context) {
-	id, err := strconv.Atoi(ctx.Param("id"))
-	if err != nil {
-		response.BadRequest(ctx, "Invalid user ID")
+func GetUserProfile(ctx *gin.Context) {
+	// 从JWT上下文中获取用户ID
+	userID, exists := ctx.Get("user_id")
+	if !exists {
+		response.Unauthorized(ctx)
 		return
 	}
 
-	user, err := services.GetUserByID(id)
+	// 转换用户ID为int类型
+	id, ok := userID.(float64)
+	if !ok {
+		response.InternalServerError(ctx)
+		return
+	}
+
+	user, err := services.GetUserByID(int(id))
 	if err != nil {
 		response.InternalServerError(ctx)
 		return

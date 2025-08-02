@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-这是一个基于 Go 语言的博客系统后端项目，采用了分层架构设计，使用 Gin 作为 Web 框架，GORM 作为 ORM 框架，支持 MySQL 和 Redis 数据库。
+这是一个基于 Go 语言的生产级博客系统后端项目，采用清洁架构设计原则，具备完整的安全措施、性能优化和可扩展性。项目使用 Gin 作为 Web 框架，GORM 作为 ORM 框架，支持 MySQL 和 Redis 数据库，并实现了 JWT 身份验证、Redis 缓存、邮箱验证等企业级功能。
 
 ## 技术栈
 
@@ -12,10 +12,37 @@
 - **MySQL** - 主数据库
 - **Redis** - 缓存数据库和计数器
 - **JWT** - 身份验证
+- **bcrypt** - 密码哈希
 - **Zap** - 日志库
 - **Viper** - 配置管理
+- **gomail** - 邮件发送
 - **phpMyAdmin** - MySQL 监控面板
 - **Redis Insight** - Redis 监控面板
+
+## 完整 API 端点
+
+### 身份验证端点
+- **POST** `/api/v1/auth/register` - 用户注册（邮箱验证）
+- **POST** `/api/v1/auth/verify` - 邮箱验证码验证
+- **POST** `/api/v1/auth/login` - 用户登录（JWT 生成）
+- **POST** `/api/v1/auth/logout` - 用户登出
+
+### 博客端点
+- **POST** `/api/v1/blogs` - 创建博客（需要认证，使用 JWT 用户 ID）
+- **GET** `/api/v1/blogs` - 获取博客列表（分页，可选认证）
+- **GET** `/api/v1/blogs/:id` - 根据 ID 获取博客（可选认证）
+- **PUT** `/api/v1/blogs/:id` - 更新博客（需要认证）
+- **DELETE** `/api/v1/blogs/:id` - 删除博客（需要认证）
+- **POST** `/api/v1/blogs/sync-view-counts` - 手动同步浏览计数（需要认证）
+
+### 作者端点
+- **GET** `/api/v1/authors/:author_id/blogs` - 获取作者博客列表（可选认证）
+
+### 用户端点
+- **GET** `/api/v1/users/profile` - 获取用户资料（需要认证，使用 JWT 用户 ID）
+
+### 系统端点
+- **GET** `/api/v1/ping` - 健康检查
 
 ## 项目结构
 
@@ -31,26 +58,31 @@ go-blog-back/
 │   │   ├── mysql.go       # MySQL 连接管理
 │   │   └── redis.go       # Redis 连接管理
 │   ├── handlers/          # HTTP 处理器
-│   │   ├── auth_handler.go
-│   │   ├── blog_handler.go
-│   │   └── ping_handler.go
+│   │   ├── auth_handler.go    # 身份验证处理器
+│   │   ├── blog_handler.go    # 博客处理器
+│   │   ├── ping_handler.go    # 健康检查处理器
+│   │   └── user_handler.go    # 用户处理器
 │   ├── middlewares/       # 中间件
-│   │   └── cors_middleware.go
+│   │   ├── auth_middleware.go     # JWT 认证中间件
+│   │   ├── cors_middleware.go     # CORS 中间件
+│   │   └── gzip_middleware.go     # Gzip 压缩中间件
 │   ├── models/            # 数据模型
-│   │   ├── blog.go
-│   │   └── user.go
+│   │   ├── blog.go        # 博客模型
+│   │   └── user.go        # 用户模型
 │   ├── repositories/      # 数据访问层
-│   │   ├── blog_repository.go
-│   │   └── user_repository.go
+│   │   ├── blog_repository.go    # 博客数据访问
+│   │   └── user_repository.go    # 用户数据访问
 │   ├── routes/            # 路由定义
-│   │   ├── auth_route.go
-│   │   ├── blog_route.go
-│   │   └── ping_route.go
+│   │   ├── auth_route.go      # 身份验证路由
+│   │   ├── blog_route.go      # 博客路由
+│   │   ├── ping_route.go      # 健康检查路由
+│   │   └── user_route.go      # 用户路由
 │   └── services/          # 业务逻辑层
-│       ├── auth_service.go
-│       ├── blog_service.go
-│       ├── redis_counter_service.go
-│       └── sync_service.go
+│       ├── auth_service.go      # 身份验证服务
+│       ├── blog_service.go      # 博客服务
+│       ├── redis_counter_service.go # Redis 计数服务
+│       ├── sync_service.go      # 同步服务
+│       └── user_service.go      # 用户服务
 ├── pkg/                   # 公共包，可对外暴露
 │   ├── constants/         # 常量定义
 │   ├── convert/           # 数据转换工具
@@ -64,6 +96,41 @@ go-blog-back/
 ├── docker-compose.yml    # Docker 配置
 ├── go.mod               # Go 模块文件
 └── README.md            # 项目说明
+```
+
+## 数据库模型
+
+### 用户模型
+```go
+type User struct {
+    ID        int       `json:"id" gorm:"primaryKey"`
+    Username  string    `json:"username" gorm:"unique;not null"`
+    Password  string    `json:"password" gorm:"not null"`
+    Nickname  string    `json:"nickname" gorm:"default:''"`
+    Bio       string    `json:"bio" gorm:"default:''"`
+    Avatar    string    `json:"avatar" gorm:"default:''"`
+    Role      int       `json:"role" gorm:"default:0;comment:0-普通用户，1-管理员"`
+    Status    int       `json:"status" gorm:"default:0;comment:0-未启用，1-启用"`
+    Email     string    `json:"email" gorm:"unique;not null"`
+    CreatedAt time.Time `json:"created_at" gorm:"autoCreateTime"`
+    UpdatedAt time.Time `json:"updated_at" gorm:"autoUpdateTime"`
+}
+```
+
+### 博客模型
+```go
+type Blog struct {
+    ID        int       `json:"id" gorm:"primaryKey"`
+    Title     string    `json:"title" gorm:"type:varchar(255);not null;index"`
+    Content   string    `json:"content" gorm:"type:text;not null"`
+    Summary   string    `json:"summary" gorm:"type:varchar(500);default:''"`
+    AuthorID  int       `json:"author_id" gorm:"not null;index"`
+    Author    User      `json:"author" gorm:"foreignKey:AuthorID"`
+    Status    int       `json:"status" gorm:"default:0;comment:0-草稿，1-已发布，2-已归档"`
+    ViewCount int       `json:"view_count" gorm:"default:0"`
+    CreatedAt time.Time `json:"created_at" gorm:"autoCreateTime"`
+    UpdatedAt time.Time `json:"updated_at" gorm:"autoUpdateTime"`
+}
 ```
 
 ## 核心开发模式
@@ -134,7 +201,7 @@ jwt:
 ### 3. 分层架构
 
 #### Models 层 (internal/models/)
-定义数据模型结构：
+定义数据模型结构，包含 GORM 标签和关系映射：
 
 ```go
 type User struct {
@@ -161,7 +228,7 @@ func GetUserByID(id int) (*models.User, error) {
 ```
 
 #### Services 层 (internal/services/)
-业务逻辑层，处理业务规则：
+业务逻辑层，处理业务规则和 Redis 集成：
 
 ```go
 func GetUserByID(id int) (*models.User, error) {
@@ -174,17 +241,25 @@ func GetUserByID(id int) (*models.User, error) {
 ```
 
 #### Handlers 层 (internal/handlers/)
-HTTP 处理层，处理 HTTP 请求：
+HTTP 处理层，处理 HTTP 请求和 JWT 上下文：
 
 ```go
-func GetUserByID(ctx *gin.Context) {
-    id, err := strconv.Atoi(ctx.Param("id"))
-    if err != nil {
-        response.BadRequest(ctx, "Invalid user ID")
+func GetUserProfile(ctx *gin.Context) {
+    // 从 JWT 上下文中获取用户 ID
+    userID, exists := ctx.Get("user_id")
+    if !exists {
+        response.Unauthorized(ctx)
         return
     }
     
-    user, err := services.GetUserByID(id)
+    // 转换用户 ID 为 int 类型
+    id, ok := userID.(float64)
+    if !ok {
+        response.InternalServerError(ctx)
+        return
+    }
+    
+    user, err := services.GetUserByID(int(id))
     if err != nil {
         response.InternalServerError(ctx)
         return
@@ -195,13 +270,13 @@ func GetUserByID(ctx *gin.Context) {
 ```
 
 #### Routes 层 (internal/routes/)
-路由定义层，配置 API 路由：
+路由定义层，配置 API 路由和中间件：
 
 ```go
 func UserRoute(r *gin.Engine) {
     v1Group := r.Group("/api/v1")
     {
-        v1Group.GET("/users/:id", handlers.GetUserByID)
+        v1Group.GET("/users/profile", middlewares.AuthMiddleware(), handlers.GetUserProfile)
     }
 }
 ```
@@ -220,6 +295,7 @@ response.Success(ctx, data)
 response.BadRequest(ctx, "Invalid request")
 response.InternalServerError(ctx)
 response.NotFound(ctx)
+response.Unauthorized(ctx)
 ```
 
 ### 5. 日志系统
@@ -230,42 +306,56 @@ response.NotFound(ctx)
 import "go-blog-back/pkg/logger"
 
 // 记录日志
-logger.Logger.Info("User login", zap.String("username", username))
+logger.Logger.Info("User login successful", zap.String("username", username))
 logger.Logger.Error("Database connection failed", zap.Error(err))
 ```
 
-### 6. 常量定义
+## 安全开发指南
 
-使用 `pkg/constants` 包定义常量：
+### JWT 身份验证安全
 
+#### JWT 上下文使用模式
 ```go
-import "go-blog-back/pkg/constants"
+// 始终使用 JWT 上下文而不是请求参数
+userID, exists := ctx.Get("user_id")
+if !exists {
+    response.Unauthorized(ctx)
+    return
+}
 
-// 使用常量
-responseCode := constants.SUCCESS_CODE
-message := constants.SUCCESS_MESSAGE
+// 从 float64 转换为 int
+id, ok := userID.(float64)
+if !ok {
+    response.InternalServerError(ctx)
+    return
+}
+
+authorID := int(id)
 ```
 
-## 开发流程
+#### 安全的 API 设计
+- **CreateBlog**: 使用 JWT 用户 ID 而不是请求体中的 author_id
+- **GetUserProfile**: 使用 JWT 用户 ID 而不是路径参数
+- **所有认证端点**: 使用适当的中间件堆栈
 
-### 1. 添加新功能
+#### 认证中间件类型
 
-1. **定义模型** (internal/models/)
-2. **创建仓库** (internal/repositories/)
-3. **实现服务** (internal/services/)
-4. **创建处理器** (internal/handlers/)
-5. **配置路由** (internal/routes/)
+1. **AuthMiddleware()**: 需要认证的端点
+2. **OptionalAuthMiddleware()**: 可选认证的公开端点
+3. **AdminOnlyMiddleware()**: 仅管理员访问（role = 1）
 
-### 2. 数据库操作
+### 密码安全
 
-- 使用 `db.GetMysqlConn()` 获取数据库连接
-- 使用 GORM 进行 CRUD 操作
-- 支持链式调用和预加载
+- **哈希**: 使用 bcrypt 默认成本进行密码哈希
+- **验证**: 注册时强密码要求
+- **邮箱验证**: 6 位验证码，5 分钟过期，防止虚假账户
 
-### 3. 缓存操作
+### 输入验证
 
-- 使用 `db.GetRedisConn()` 获取 Redis 客户端
-- 支持 String、Hash、List 等数据结构
+- **请求绑定**: 使用 Gin 的绑定标签进行请求验证
+- **JWT 上下文**: 处理请求前验证 JWT 上下文
+- **输入清理**: 防止注入攻击
+- **类型转换**: JWT 声明的正确类型转换
 
 ## Redis 计数系统
 
@@ -280,11 +370,11 @@ message := constants.SUCCESS_MESSAGE
 - **降级机制**: Redis故障时自动降级到MySQL查询
 - **批量操作**: 使用Redis Pipeline提高批量查询效率
 - **数据一致性**: 通过事务保证批量同步的数据一致性
+- **内存管理**: 7天TTL防止内存泄漏
 
 ### 使用方法
 
 #### 1. 增加浏览计数
-
 ```go
 // 在 services 层使用
 import "go-blog-back/internal/services"
@@ -303,7 +393,6 @@ func GetBlogByID(id int) (*models.Blog, error) {
 ```
 
 #### 2. 获取浏览计数
-
 ```go
 // 单个博客计数
 viewCount, err := services.GetBlogViewCount(blogID)
@@ -314,7 +403,6 @@ viewCounts, err := services.GetBlogViewCountsBatch(blogIDs)
 ```
 
 #### 3. 手动同步
-
 ```go
 // 手动触发同步（管理员API）
 err := services.SyncBlogViewCountsToMySQL()
@@ -322,22 +410,36 @@ err := services.SyncBlogViewCountsToMySQL()
 
 ### Redis 键设计
 
-- **键格式**: `blog:view:{blog_id}`
+- **博客浏览计数**: `blog:view:{blog_id}` - 存储单个博客的浏览计数
+- **邮箱验证**: `verify:{username}:{email}` - 存储验证码和用户数据
 - **数据类型**: String (存储计数值)
 - **过期时间**: 7天 (防止内存泄漏)
 - **示例**: `blog:view:1` 存储博客ID为1的浏览计数
 
+### 邮箱验证系统
+
+#### Redis 键设计
+- **键格式**: `verify:{username}:{email}`
+- **数据结构**: Hash 存储用户数据和验证码
+- **过期时间**: 5分钟
+- **自动清理**: 验证成功后删除键
+
+#### 验证流程
+1. 用户注册时，将验证码和用户数据存储到 Redis
+2. 发送包含验证码的邮件
+3. 用户提交验证码进行验证
+4. 验证成功后，从 Redis 获取用户数据并创建账户
+5. 删除 Redis 中的验证数据
+
 ### 同步机制
 
 #### 自动同步
-
 - **同步间隔**: 5分钟
 - **同步方式**: 后台goroutine定时执行
 - **事务保证**: 使用MySQL事务确保数据一致性
 - **错误处理**: 完整的错误日志和恢复机制
 
 #### 手动同步
-
 - **API端点**: `POST /api/v1/blogs/sync-view-counts`
 - **权限要求**: 管理员权限
 - **使用场景**: 紧急数据同步或维护操作
@@ -345,7 +447,6 @@ err := services.SyncBlogViewCountsToMySQL()
 ### 性能优化
 
 #### 1. 批量查询优化
-
 使用Redis Pipeline一次性获取多个博客的浏览计数：
 
 ```go
@@ -359,7 +460,6 @@ for i := range blogs {
 ```
 
 #### 2. 缓存降级
-
 当Redis不可用时，系统自动降级到MySQL查询：
 
 ```go
@@ -368,59 +468,126 @@ viewCount, err := services.GetBlogViewCount(blogID)
 // 如果Redis故障，会自动从MySQL获取
 ```
 
-### 监控和调试
+## 中间件系统
 
-#### 1. 日志监控
+### JWT 认证中间件
 
-系统会记录以下关键日志：
+#### 功能特性
+- **Token 验证**: 提取和验证 Bearer token
+- **上下文存储**: 在 Gin 上下文中存储用户信息
+- **错误处理**: 适当的 HTTP 状态码和错误消息
+- **管理员检查**: 管理员端点的额外角色验证
 
-- Redis连接状态
-- 计数递增操作
-- 同步操作结果
-- 降级操作记录
-
-#### 2. Redis Insight监控
-
-使用Redis Insight可以：
-
-- 查看所有计数键: `blog:view:*`
-- 监控键的过期时间
-- 检查计数器的实时值
-
-#### 3. MySQL数据验证
-
-可以通过phpMyAdmin验证同步的数据：
-
-```sql
--- 查看博客浏览计数
-SELECT id, title, view_count FROM blogs;
-```
-
-### 扩展指南
-
-#### 添加新的计数类型
-
-1. 在 `redis_counter_service.go` 中添加新的函数
-2. 定义新的键格式和过期时间
-3. 在同步服务中添加对应的同步逻辑
-4. 更新相关API和业务逻辑
-
-#### 修改同步间隔
-
-在 `sync_service.go` 中修改 `time.NewTicker` 参数：
-
+#### 上下文数据
 ```go
-// 修改同步间隔（例如改为10分钟）
-ticker := time.NewTicker(10 * time.Minute)
+// 存储在上下文中的用户信息
+c.Set("user_id", claims["user_id"])
+c.Set("username", claims["username"])
+c.Set("email", claims["email"])
+c.Set("role", claims["role"])
+c.Set("status", claims["status"])
 ```
 
-#### 调整缓存策略
+#### 使用示例
+```go
+// 在处理器中获取用户信息
+userID, exists := ctx.Get("user_id")
+if exists {
+    id := int(userID.(float64))
+    // 使用用户ID
+}
+```
 
-可以修改以下参数：
+### CORS 中间件
+已配置跨域中间件，支持前端跨域请求：
+- **允许所有来源**: `*`
+- **支持方法**: GET, POST, PUT, DELETE, OPTIONS
+- **自动处理**: 预检请求自动处理
 
-- **过期时间**: 在 `IncrementBlogViewCount` 中修改 `7*24*time.Hour`
-- **同步间隔**: 在 `sync_service.go` 中修改ticker间隔
-- **批量大小**: 在批量查询函数中调整chunk大小
+### Gzip 压缩中间件
+
+#### 实现原理
+- **客户端检测**: 通过检查 `Accept-Encoding` 请求头判断客户端是否支持 gzip
+- **自动压缩**: 对支持的客户端自动压缩响应数据
+- **响应头设置**: 自动设置 `Content-Encoding: gzip` 和 `Vary: Accept-Encoding` 头
+- **透明处理**: 对业务代码完全透明，无需修改现有处理器
+
+#### 性能优势
+- **减少带宽**: 通常可减少 60-80% 的传输数据量
+- **兼容性强**: 只对支持 gzip 的客户端启用压缩
+- **接口完整**: 实现了 `http.Flusher` 和 `http.Hijacker` 接口，支持 WebSocket 和流式传输
+
+#### 技术实现
+- **压缩器**: 使用 Go 标准库 `compress/gzip` 包
+- **Writer 替换**: 通过自定义 `gzipWriter` 替换默认的响应写入器
+- **内存管理**: 使用 `defer` 确保压缩器正确关闭，避免内存泄漏
+- **错误处理**: 优雅处理压缩过程中的错误，保证服务稳定性
+
+#### 使用示例
+```go
+// 在 main.go 中自动注册
+r.Use(middlewares.Gzip())
+
+// 无需在处理器中添加任何特殊处理
+func GetBlog(ctx *gin.Context) {
+    blog, err := services.GetBlogByID(id)
+    if err != nil {
+        response.InternalServerError(ctx)
+        return
+    }
+    response.Success(ctx, blog)  // 自动压缩响应数据
+}
+```
+
+## 性能优化指南
+
+### Redis 缓存策略
+- **博客浏览计数**: Redis 缓存高性能读取操作
+- **批量操作**: 使用管道操作进行多键访问
+- **后台同步**: 自动同步防止数据丢失同时保持性能
+- **降级机制**: Redis 不可用时优雅降级到 MySQL
+
+### 数据库优化
+- **索引**: 在频繁查询的字段上建立适当索引（title, author_id, status）
+- **连接池**: MySQL 和 Redis 的高效连接管理
+- **分页**: 大数据集的限制分页
+
+### 响应优化
+- **Gzip 压缩**: 显著减少带宽使用
+- **结构化响应**: 一致的 JSON 格式便于客户端处理
+- **错误处理**: 适当的 HTTP 状态码和错误消息
+
+## 开发流程
+
+### 1. 添加新功能
+
+1. **定义模型** (internal/models/) - 定义数据结构和 GORM 标签
+2. **创建仓库** (internal/repositories/) - 实现数据访问层
+3. **实现服务** (internal/services/) - 实现业务逻辑和 Redis 集成
+4. **创建处理器** (internal/handlers/) - 实现 HTTP 处理和 JWT 上下文使用
+5. **配置路由** (internal/routes/) - 配置 API 路由和中间件
+
+### 2. 安全开发流程
+
+1. **身份验证**: 为需要保护的端点添加适当的认证中间件
+2. **用户上下文**: 使用 JWT 上下文而不是请求参数获取用户信息
+3. **输入验证**: 使用 Gin 绑定标签验证所有输入
+4. **错误处理**: 实现适当的错误处理和日志记录
+5. **权限检查**: 验证用户权限和角色
+
+### 3. 数据库操作
+
+- 使用 `db.GetMysqlConn()` 获取数据库连接
+- 使用 GORM 进行 CRUD 操作
+- 支持链式调用和预加载
+- 实现适当的错误处理
+
+### 4. 缓存操作
+
+- 使用 `db.GetRedisConn()` 获取 Redis 客户端
+- 支持 String、Hash、List 等数据结构
+- 实现适当的错误处理和降级机制
+- 使用批量操作提高性能
 
 ## 启动和构建
 
@@ -438,6 +605,9 @@ make dev
 
 # 启动 Docker
 make docker-up
+
+# 停止 Docker
+make docker-down
 
 # 清理构建文件
 make clean
@@ -460,7 +630,7 @@ make clean
 3. **验证服务**
    ```bash
    # 检查应用状态
-   curl http://localhost:8080/ping
+   curl http://localhost:8080/api/v1/ping
    
    # 检查Redis计数同步日志
    # 应用启动时会显示 "Starting blog view count sync service"
@@ -483,27 +653,12 @@ make clean
 {"level":"info","msg":"Blog view count sync completed successfully"}
 ```
 
-### 使用 Docker
-
-```bash
-# 启动服务
-docker-compose up -d
-
-# 停止服务
-docker-compose down
-```
-
-## 中间件
-
-### CORS 中间件
-已配置跨域中间件，支持前端跨域请求。
-
 ## 代码规范
 
 ### 语言要求
-- **代码注释**：所有代码注释必须使用中文
-- **日志信息**：所有日志信息必须使用英文
-- **变量名**：变量名和函数名使用英文
+- **代码注释**: 所有代码注释必须使用中文
+- **日志信息**: 所有日志信息必须使用英文
+- **变量名**: 变量名和函数名使用英文
 
 ### API 文档格式
 对于处理器函数，使用以下注释格式：
@@ -549,14 +704,83 @@ logger.Logger.Error("Database connection failed", zap.Error(err))
 logger.Logger.Info("用户登录成功", zap.String("username", username))
 ```
 
-## 注意事项
+## 错误处理最佳实践
 
-1. **配置文件**：运行前请确保 `internal/config/settings/common.yml` 配置正确
-2. **数据库连接**：确保 MySQL 和 Redis 服务正常运行
-3. **依赖管理**：使用 Go Modules 管理依赖
-4. **日志记录**：所有操作都应记录适当的日志
-5. **错误处理**：统一使用 response 包处理错误响应
-6. **代码规范**：严格按照项目代码规范进行开发
+### 1. Redis 错误处理
+```go
+// 始终处理 Redis 错误并提供 MySQL 降级
+viewCount, err := services.GetBlogViewCount(blogID)
+if err != nil {
+    // 自动降级到 MySQL，记录错误日志
+    logger.Logger.Error("Redis error, falling back to MySQL", zap.Error(err))
+}
+```
+
+### 2. 数据库错误处理
+```go
+// 使用适当的 HTTP 状态码
+user, err := services.GetUserByID(id)
+if err != nil {
+    if errors.Is(err, gorm.ErrRecordNotFound) {
+        response.NotFound(ctx)
+        return
+    }
+    response.InternalServerError(ctx)
+    return
+}
+```
+
+### 3. JWT 错误处理
+```go
+// 验证 JWT 上下文
+userID, exists := ctx.Get("user_id")
+if !exists {
+    response.Unauthorized(ctx)
+    return
+}
+```
+
+## 监控和调试
+
+### 日志监控
+
+系统会记录以下关键日志：
+
+- **认证日志**: 用户登录、登出、验证失败
+- **Redis 连接**: Redis 连接状态和错误
+- **计数操作**: 博客浏览计数递增操作
+- **同步操作**: Redis 到 MySQL 的同步结果
+- **降级操作**: Redis 故障时的降级记录
+- **错误日志**: 所有系统错误的详细记录
+
+### Redis Insight监控
+
+使用Redis Insight可以：
+
+- **查看计数键**: `blog:view:*` 查看所有博客计数
+- **查看验证键**: `verify:*` 查看邮箱验证数据
+- **监控过期时间**: 检查键的 TTL 设置
+- **检查实时值**: 监控计数器的实时值
+
+### phpMyAdmin监控
+
+可以通过phpMyAdmin验证同步的数据：
+
+```sql
+-- 查看博客浏览计数
+SELECT id, title, view_count FROM blogs ORDER BY view_count DESC;
+
+-- 查看用户统计
+SELECT COUNT(*) as total_users, 
+       SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) as active_users
+FROM users;
+
+-- 查看博客统计
+SELECT COUNT(*) as total_blogs,
+       SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) as published_blogs,
+       SUM(view_count) as total_views
+FROM blogs;
+```
 
 ## 扩展指南
 
@@ -570,10 +794,18 @@ logger.Logger.Info("用户登录成功", zap.String("username", username))
 ### 添加新的中间件
 1. 在 `internal/middlewares/` 中创建中间件
 2. 在 `cmd/main.go` 中注册中间件
+3. 确保适当的错误处理和日志记录
 
 ### 添加新的工具函数
 1. 在 `pkg/` 下创建对应的包
 2. 确保函数可复用且无副作用
+3. 添加适当的文档和测试
+
+### 扩展 Redis 功能
+1. 在 `redis_counter_service.go` 中添加新的函数
+2. 定义新的键格式和过期时间
+3. 在同步服务中添加对应的同步逻辑
+4. 更新相关 API 和业务逻辑
 
 ## 监控面板
 
@@ -581,24 +813,13 @@ logger.Logger.Info("用户登录成功", zap.String("username", username))
 - **访问地址**: http://localhost:8081
 - **功能**: MySQL 数据库管理
 - **配置**: 自动连接到 MySQL 容器
+- **使用**: 查看数据、执行查询、管理表结构
 
 ### Redis Insight
 - **访问地址**: http://localhost:5540
 - **功能**: Redis 数据库可视化管理
 - **配置**: 需要手动连接到 Redis 容器 (host: blog-redis, port: 6379)
-
-## 身份验证
-
-### JWT 认证
-- 使用 JWT 进行用户身份验证
-- JWT 密钥通过配置文件 `jwt.secret` 配置
-- Token 有效期: 24小时
-- 支持用户注册、登录、邮箱验证流程
-
-### 邮箱验证
-- 支持邮箱验证码注册
-- 验证码有效期: 5分钟 (可配置)
-- 使用 Redis 存储验证码和临时用户数据
+- **使用**: 查看键值、监控性能、执行命令
 
 ## Git 提交规范
 
@@ -621,6 +842,7 @@ logger.Logger.Info("用户登录成功", zap.String("username", username))
 - **refactor**: 重构
 - **test**: 测试相关
 - **chore**: 构建过程或辅助工具的变动
+- **security**: 安全改进和修复
 
 ### Subject 主题
 - 简明扼要，不超过 50 个字符
@@ -646,6 +868,16 @@ feat(auth): 实现用户注册和登录功能
 - 集成邮箱验证码发送功能
 ```
 
+### 安全修复示例
+```
+security(blog): 修复博客创建中的用户ID操纵漏洞
+
+- 从 BlogCreateRequest 中移除 author_id 防止 ID 伪造
+- 更新 CreateBlog 使用 JWT 上下文中的用户 ID
+- 更新 GetUserProfile 使用 JWT 用户 ID 而不是路径参数
+- 添加 JWT 上下文提取的错误处理
+```
+
 ### 自动生成要求
 当要求生成 commit 信息时，应包含：
 1. 使用正确的 type 类型
@@ -653,3 +885,47 @@ feat(auth): 实现用户注册和登录功能
 3. 列出具体的功能点或修复内容
 4. 添加 Claude Code 生成标识
 5. 包含所有相关文件的变更
+
+## 注意事项
+
+1. **配置文件**: 运行前请确保 `internal/config/settings/common.yml` 配置正确
+2. **数据库连接**: 确保 MySQL 和 Redis 服务正常运行
+3. **依赖管理**: 使用 Go Modules 管理依赖
+4. **日志记录**: 所有操作都应记录适当的日志
+5. **错误处理**: 统一使用 response 包处理错误响应
+6. **代码规范**: 严格按照项目代码规范进行开发
+7. **安全开发**: 遵循安全开发指南，使用 JWT 上下文
+8. **性能优化**: 合理使用 Redis 缓存和批量操作
+9. **监控调试**: 使用监控面板检查系统状态
+
+## 生产环境部署
+
+### 环境变量
+可以通过环境变量覆盖配置文件中的设置：
+
+```bash
+export DATABASE_MYSQL_HOST=production-db
+export DATABASE_REDIS_HOST=production-redis
+export JWT_SECRET=your-production-secret
+```
+
+### 数据库初始化
+确保在生产环境中执行数据库初始化脚本：
+
+```bash
+# 运行数据库迁移脚本
+docker exec -i blog-mysql mysql -uroot -ppassword blog_db < scripts/init.sql
+```
+
+### 安全配置
+1. **JWT 密钥**: 使用强密钥，定期更换
+2. **数据库密码**: 使用强密码，限制访问权限
+3. **Redis 密码**: 启用 Redis 密码认证
+4. **HTTPS**: 生产环境必须使用 HTTPS
+5. **CORS**: 限制允许的来源域名
+
+### 性能监控
+- 监控 Redis 内存使用情况
+- 监控 MySQL 查询性能
+- 监控应用响应时间
+- 设置适当的告警阈值
