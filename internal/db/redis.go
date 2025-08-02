@@ -13,7 +13,7 @@ import (
 
 var redisDB *redis.Client
 
-// GetRedisConn returns the Redis client
+// GetRedisConn 返回Redis数据库连接
 func GetRedisConn() *redis.Client {
 	return redisDB
 }

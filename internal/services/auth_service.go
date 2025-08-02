@@ -17,30 +17,30 @@ import (
 	"gopkg.in/gomail.v2"
 )
 
-// getJWTSecret returns JWT secret from configuration
+// getJWTSecret 从配置中获取JWT密钥
 func getJWTSecret() []byte {
 	secret := viper.GetString("jwt.secret")
 	if secret == "" {
-		// Fallback to default secret if not configured
+		// 如果未配置，回退到默认密钥
 		return []byte("your-secret-key-change-in-production")
 	}
 	return []byte(secret)
 }
 
-// RegisterRequest represents user registration request
+// RegisterRequest 表示用户注册请求
 type RegisterRequest struct {
 	Username string `json:"username" binding:"required,min=3,max=20"`
 	Email    string `json:"email" binding:"required,email"`
 	Password string `json:"password" binding:"required,min=6"`
 }
 
-// LoginRequest represents user login request
+// LoginRequest 表示用户登录请求
 type LoginRequest struct {
 	Username string `json:"username" binding:"required"`
 	Password string `json:"password" binding:"required"`
 }
 
-// VerifyEmailRequest represents email verification request
+// VerifyEmailRequest 表示邮箱验证请求
 type VerifyEmailRequest struct {
 	Username string `json:"username" binding:"required"`
 	Email    string `json:"email" binding:"required,email"`
@@ -48,15 +48,15 @@ type VerifyEmailRequest struct {
 	Code     string `json:"code" binding:"required,len=6"`
 }
 
-// AuthResponse represents authentication response
+// AuthResponse 表示认证响应
 type AuthResponse struct {
 	Token string       `json:"token"`
 	User  *models.User `json:"user"`
 }
 
-// RegisterUser registers a new user by sending verification code
+// RegisterUser 通过发送验证码注册新用户
 func RegisterUser(req *RegisterRequest) (map[string]string, error) {
-	// Check if user already exists
+	// 检查用户是否已存在
 	exists, err := repositories.CheckUserExists(req.Username, req.Email)
 	if err != nil {
 		return nil, err
@@ -65,17 +65,17 @@ func RegisterUser(req *RegisterRequest) (map[string]string, error) {
 		return nil, errors.New("username or email already exists")
 	}
 
-	// Generate 6-digit verification code
+	// 生成6位验证码
 	code := generateVerificationCode()
 
-	// Store verification code in Redis with expiration (5 minutes)
+	// 在Redis中存储验证码，设置过期时间（5分钟）
 	redisKey := fmt.Sprintf("verify:%s:%s", req.Username, req.Email)
 	expiration := time.Duration(viper.GetInt("email.verification_code.expire_minutes")) * time.Minute
 	if expiration == 0 {
-		expiration = 5 * time.Minute // default 5 minutes
+		expiration = 5 * time.Minute // 默认5分钟
 	}
 
-	// Store user registration data along with verification code
+	// 存储用户注册数据和验证码
 	userData := map[string]interface{}{
 		"username": req.Username,
 		"email":    req.Email,
@@ -83,19 +83,19 @@ func RegisterUser(req *RegisterRequest) (map[string]string, error) {
 		"code":     code,
 	}
 
-	// Store data in Redis as hash
+	// 以哈希形式在Redis中存储数据
 	err = db.GetRedisConn().HSet(context.Background(), redisKey, userData).Err()
 	if err != nil {
 		return nil, err
 	}
 
-	// Set expiration for the entire hash
+	// 为整个哈希设置过期时间
 	err = db.GetRedisConn().Expire(context.Background(), redisKey, expiration).Err()
 	if err != nil {
 		return nil, err
 	}
 
-	// Send verification email
+	// 发送验证邮件
 	err = sendVerificationEmail(req.Email, req.Username, code)
 	if err != nil {
 		return nil, fmt.Errorf("failed to send verification email: %v", err)
@@ -107,25 +107,25 @@ func RegisterUser(req *RegisterRequest) (map[string]string, error) {
 	}, nil
 }
 
-// LoginUser authenticates a user and returns JWT token
+// LoginUser 认证用户并返回JWT令牌
 func LoginUser(req *LoginRequest) (*AuthResponse, error) {
-	// Find user by username
+	// 通过用户名查找用户
 	user, err := repositories.GetUserByUsername(req.Username)
 	if err != nil {
 		return nil, errors.New("invalid credentials")
 	}
 
-	// Check if user is active
+	// 检查用户是否活跃
 	if user.Status != 1 {
 		return nil, errors.New("account is not active")
 	}
 
-	// Verify password
+	// 验证密码
 	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.Password)); err != nil {
 		return nil, errors.New("invalid credentials")
 	}
 
-	// Generate JWT token
+	// 生成JWT令牌
 	token, err := generateJWTToken(user)
 	if err != nil {
 		return nil, err
@@ -137,7 +137,7 @@ func LoginUser(req *LoginRequest) (*AuthResponse, error) {
 	}, nil
 }
 
-// generateJWTToken generates a JWT token for the user
+// generateJWTToken 为用户生成JWT令牌
 func generateJWTToken(user *models.User) (string, error) {
 	claims := jwt.MapClaims{
 		"user_id":  user.ID,
@@ -145,7 +145,7 @@ func generateJWTToken(user *models.User) (string, error) {
 		"email":    user.Email,
 		"role":     user.Role,
 		"status":   user.Status,
-		"exp":      time.Now().Add(time.Hour * 24).Unix(), // 24 hours expiration
+		"exp":      time.Now().Add(time.Hour * 24).Unix(), // 24小时过期
 		"iat":      time.Now().Unix(),
 	}
 
@@ -153,7 +153,7 @@ func generateJWTToken(user *models.User) (string, error) {
 	return token.SignedString(getJWTSecret())
 }
 
-// ValidateToken validates a JWT token and returns the claims
+// ValidateToken 验证JWT令牌并返回声明
 func ValidateToken(tokenString string) (jwt.MapClaims, error) {
 	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
@@ -173,27 +173,27 @@ func ValidateToken(tokenString string) (jwt.MapClaims, error) {
 	return nil, errors.New("invalid token")
 }
 
-// VerifyEmail verifies email and creates user account
+// VerifyEmail 验证邮箱并创建用户账户
 func VerifyEmail(req *VerifyEmailRequest) (*AuthResponse, error) {
-	// Get verification data from Redis
+	// 从Redis获取验证数据
 	redisKey := fmt.Sprintf("verify:%s:%s", req.Username, req.Email)
 	verificationData, err := db.GetRedisConn().HGetAll(context.Background(), redisKey).Result()
 	if err != nil {
 		return nil, errors.New("verification session expired or invalid")
 	}
 
-	// Check if verification data exists
+	// 检查验证数据是否存在
 	if len(verificationData) == 0 {
 		return nil, errors.New("verification session expired or invalid")
 	}
 
-	// Verify the code
+	// 验证码
 	storedCode := verificationData["code"]
 	if storedCode != req.Code {
 		return nil, errors.New("invalid verification code")
 	}
 
-	// Check if user already exists (double check)
+	// 检查用户是否已存在（双重检查）
 	exists, err := repositories.CheckUserExists(req.Username, req.Email)
 	if err != nil {
 		return nil, err
@@ -202,29 +202,29 @@ func VerifyEmail(req *VerifyEmailRequest) (*AuthResponse, error) {
 		return nil, errors.New("username or email already exists")
 	}
 
-	// Hash password
+	// 哈希密码
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
 	}
 
-	// Create user
+	// 创建用户
 	user := &models.User{
 		Username: req.Username,
 		Email:    req.Email,
 		Password: string(hashedPassword),
-		Status:   1, // Active by default
-		Role:     0, // Regular user
+		Status:   1, // 默认活跃
+		Role:     0, // 普通用户
 	}
 
 	if err := repositories.CreateUser(user); err != nil {
 		return nil, err
 	}
 
-	// Delete verification data from Redis
+	// 从Redis删除验证数据
 	db.GetRedisConn().Del(context.Background(), redisKey)
 
-	// Generate JWT token
+	// 生成JWT令牌
 	token, err := generateJWTToken(user)
 	if err != nil {
 		return nil, err
@@ -236,13 +236,13 @@ func VerifyEmail(req *VerifyEmailRequest) (*AuthResponse, error) {
 	}, nil
 }
 
-// generateVerificationCode generates a 6-digit verification code
+// generateVerificationCode 生成6位验证码
 func generateVerificationCode() string {
 	code := rand.IntN(900000) + 100000 // 100000 to 999999
 	return strconv.Itoa(code)
 }
 
-// sendVerificationEmail sends verification email to user
+// sendVerificationEmail 向用户发送验证邮件
 func sendVerificationEmail(email, username, code string) error {
 	smtpHost := viper.GetString("email.smtp.host")
 	smtpPort := viper.GetInt("email.smtp.port")
@@ -277,7 +277,7 @@ Blog Team
 	m.SetBody("text/plain", body)
 
 	d := gomail.NewDialer(smtpHost, smtpPort, smtpUsername, smtpPassword)
-	d.TLSConfig = nil // Use STARTTLS
+	d.TLSConfig = nil // 使用STARTTLS
 
 	return d.DialAndSend(m)
 }

@@ -13,7 +13,7 @@ import (
 
 var mysqlDB *gorm.DB
 
-// GetMysqlConn returns the MySQL database connection
+// GetMysqlConn 返回MySQL数据库连接
 func GetMysqlConn() *gorm.DB {
 	return mysqlDB
 }
@@ -34,7 +34,10 @@ func InitMysqlDB() {
 	}
 
 	// AutoMigrate models
-	if err := mysqlDB.AutoMigrate(&models.User{}); err != nil {
+	if err := mysqlDB.AutoMigrate(
+		&models.User{},
+		&models.Blog{},
+	); err != nil {
 		logger.Logger.Fatal("Failed to migrate database", zap.Error(err))
 	}
 

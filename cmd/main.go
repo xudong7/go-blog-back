@@ -4,6 +4,7 @@ import (
 	"go-blog-back/internal/config"
 	"go-blog-back/internal/middlewares"
 	"go-blog-back/internal/routes"
+	"go-blog-back/internal/services"
 	"go-blog-back/pkg/logger"
 
 	"github.com/gin-gonic/gin"
@@ -26,6 +27,10 @@ func main() {
 	routes.PingRoute(r)
 	routes.UserRoute(r)
 	routes.AuthRoute(r)
+	routes.BlogRoute(r)
+
+	// Start blog view count sync service
+	services.StartBlogViewCountSync()
 
 	logger.Logger.Info("Server starting on port 8080")
 	if err := r.Run(":8080"); err != nil {

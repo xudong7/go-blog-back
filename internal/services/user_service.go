@@ -5,7 +5,7 @@ import (
 	"go-blog-back/internal/repositories"
 )
 
-// GetUserByID retrieves a user by their ID using the user repository.
+// 根据ID获取用户信息
 func GetUserByID(id int) (*models.User, error) {
 	user, err := repositories.GetUserByID(id)
 	if err != nil {

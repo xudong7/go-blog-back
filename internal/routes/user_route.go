@@ -9,6 +9,6 @@ import (
 func UserRoute(r *gin.Engine) {
 	v1Group := r.Group("/api/v1")
 	{
-		v1Group.GET("/users/:id", handlers.GetUserByID)
+		v1Group.GET("/users/:id", handlers.GetUserByID) // 获取用户信息
 	}
 }

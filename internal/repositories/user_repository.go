@@ -5,7 +5,7 @@ import (
 	"go-blog-back/internal/models"
 )
 
-// GetUserByID retrieves a user by their ID from the database.
+// 根据用户ID获取用户信息
 func GetUserByID(id int) (*models.User, error) {
 	var user models.User
 	if err := db.GetMysqlConn().
@@ -16,7 +16,7 @@ func GetUserByID(id int) (*models.User, error) {
 	return &user, nil
 }
 
-// GetUserByUsername retrieves a user by username from the database.
+// 根据用户名获取用户信息
 func GetUserByUsername(username string) (*models.User, error) {
 	var user models.User
 	if err := db.GetMysqlConn().
@@ -27,7 +27,7 @@ func GetUserByUsername(username string) (*models.User, error) {
 	return &user, nil
 }
 
-// GetUserByEmail retrieves a user by email from the database.
+// 根据用户邮箱获取用户信息
 func GetUserByEmail(email string) (*models.User, error) {
 	var user models.User
 	if err := db.GetMysqlConn().
@@ -38,17 +38,17 @@ func GetUserByEmail(email string) (*models.User, error) {
 	return &user, nil
 }
 
-// CreateUser creates a new user in the database.
+// 创建新用户
 func CreateUser(user *models.User) error {
 	return db.GetMysqlConn().Create(user).Error
 }
 
-// UpdateUser updates a user in the database.
+// 更新用户
 func UpdateUser(user *models.User) error {
 	return db.GetMysqlConn().Save(user).Error
 }
 
-// CheckUserExists checks if a user exists by username or email.
+// 检查用户是否存在
 func CheckUserExists(username, email string) (bool, error) {
 	var count int64
 	err := db.GetMysqlConn().

@@ -94,6 +94,6 @@ api文档：https://xxxxxxxxx
 POST /api/v1/auth/logout
 */
 func Logout(c *gin.Context) {
-	// TODO: Implement logout logic (token blacklisting)
+	// TODO: 实现登出逻辑（令牌黑名单）
 	response.Success(c, map[string]string{"message": "Logout successful"})
 }

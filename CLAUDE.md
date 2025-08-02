@@ -47,10 +47,25 @@ This is a Go blog backend following a clean architecture pattern with clear sepa
    - Consistent JSON response format with code, message, and data fields
    - Helper functions for common HTTP status codes
 
+5. **Redis Caching and Counting System**:
+   - **Blog View Counting**: Uses Redis to cache blog view counts for high performance
+   - **Key Pattern**: `blog:view:{blog_id}` for storing individual blog view counts
+   - **Automatic Sync**: Background service syncs Redis counts to MySQL every 5 minutes
+   - **Fallback Mechanism**: Automatic fallback to MySQL if Redis is unavailable
+   - **Batch Operations**: Uses Redis pipeline for efficient batch operations
+   - **Cache Expiration**: 7-day TTL to prevent memory leaks
+   - **Manual Sync**: Available via `POST /api/v1/blogs/sync-view-counts`
+
 ### Project Structure Notes
 
-- **`cmd/main.go`**: Application entry point, initializes config and starts Gin server
+- **`cmd/main.go`**: Application entry point, initializes config, starts Gin server and background sync services
 - **`internal/`**: Private application code not exposed outside the module
+  - **`services/`**: Business logic including Redis counter service and sync service
+  - **`handlers/`**: HTTP request handlers with Redis integration
+  - **`repositories/`**: Data access layer
+  - **`models/`**: Data structures with GORM tags
+  - **`routes/`**: Route definitions grouped by API version
+  - **`db/`**: Database connection management for MySQL and Redis
 - **`pkg/`**: Public packages that could be reused across projects
 - **`docs/`**: Documentation including development guide
 - **`scripts/`**: Database initialization scripts (mounted in Docker container)
@@ -84,6 +99,61 @@ Docker Compose sets up both services with persistent volumes and monitoring pane
 - **Redis Insight**: Redis database management interface
 
 When adding new features, follow the established pattern: Models → Repositories → Services → Handlers → Routes.
+
+## Code Standards
+
+### Language Requirements
+- **Code Comments**: All code comments must be written in Chinese
+- **Log Messages**: All log messages must be written in English
+- **Variable Names**: Use English for variable and function names
+
+### API Documentation Format
+For handler functions, use the following comment format:
+
+```go
+/*
+功能描述
+api文档：https://api-documentation-url
+METHOD /api/v1/endpoint
+
+    {
+        "request_field": "example",
+        "another_field": "example_value"
+    }
+*/
+```
+
+**Example:**
+```go
+/*
+用户注册
+api文档：https://example.com/api/docs
+POST /api/v1/auth/register
+
+    {
+        "username": "example",
+        "email": "example@example.com",
+        "password": "password123"
+    }
+*/
+func (h *AuthHandler) Register(c *gin.Context) {
+    // 处理用户注册逻辑
+}
+```
+
+### Redis Integration Guidelines
+
+When working with Redis in this project:
+
+1. **Use the Redis Counter Service**: For blog view counting, use `IncrementBlogViewCount()` and `GetBlogViewCount()` from `redis_counter_service.go`
+
+2. **Batch Operations**: Use `GetBlogViewCountsBatch()` for efficient batch retrieval of view counts
+
+3. **Error Handling**: Always handle Redis errors gracefully with MySQL fallback
+
+4. **Data Consistency**: The background sync service handles automatic synchronization between Redis and MySQL
+
+5. **Key Naming**: Follow the established key pattern `blog:view:{blog_id}` for consistency
 
 ## Git Commit Guidelines
 
