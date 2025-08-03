@@ -30,4 +30,7 @@ func initDB() {
 
 	// Redis configuration
 	db.InitRedisDB()
+
+	// Elasticsearch configuration
+	db.InitElasticsearch()
 }

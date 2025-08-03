@@ -91,3 +91,26 @@ func IncrementViewCount(id int) error {
 		Where("id = ?", id).
 		UpdateColumn("view_count", db.GetMysqlConn().Raw("view_count + 1")).Error
 }
+
+// GetAllBlogs 获取所有博客（用于Elasticsearch同步）
+func GetAllBlogs() ([]models.Blog, error) {
+	var blogs []models.Blog
+	if err := db.GetMysqlConn().
+		Preload("Author").
+		Find(&blogs).Error; err != nil {
+		return nil, err
+	}
+	return blogs, nil
+}
+
+// GetRecentBlogs 获取最近N小时的博客（用于增量同步）
+func GetRecentBlogs(hours int) ([]models.Blog, error) {
+	var blogs []models.Blog
+	if err := db.GetMysqlConn().
+		Preload("Author").
+		Where("updated_at >= DATE_SUB(NOW(), INTERVAL ? HOUR)", hours).
+		Find(&blogs).Error; err != nil {
+		return nil, err
+	}
+	return blogs, nil
+}

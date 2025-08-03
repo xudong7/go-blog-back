@@ -1,107 +1,79 @@
-# Go Blog Backend 开发文档
+# 开发指南
 
-## 项目概述
+本文档详细说明项目的开发流程、架构设计和核心功能实现。
 
-这是一个基于 Go 语言的生产级博客系统后端项目，采用清洁架构设计原则，具备完整的安全措施、性能优化和可扩展性。项目使用 Gin 作为 Web 框架，GORM 作为 ORM 框架，支持 MySQL 和 Redis 数据库，并实现了 JWT 身份验证、Redis 缓存、邮箱验证等企业级功能。
+## API 端点
 
-## 技术栈
+### 身份验证
+- `POST /api/v1/auth/register` - 用户注册（邮箱验证）
+- `POST /api/v1/auth/verify` - 邮箱验证码验证
+- `POST /api/v1/auth/login` - 用户登录（JWT 生成）
+- `POST /api/v1/auth/logout` - 用户登出
 
-- **Go 1.23.0** - 主要开发语言
-- **Gin** - Web 框架
-- **GORM** - ORM 框架
-- **MySQL** - 主数据库
-- **Redis** - 缓存数据库和计数器
-- **JWT** - 身份验证
-- **bcrypt** - 密码哈希
-- **Zap** - 日志库
-- **Viper** - 配置管理
-- **gomail** - 邮件发送
-- **phpMyAdmin** - MySQL 监控面板
-- **Redis Insight** - Redis 监控面板
+### 博客管理
+- `POST /api/v1/blogs` - 创建博客（需要认证）
+- `GET /api/v1/blogs` - 获取博客列表（分页）
+- `GET /api/v1/blogs/:id` - 获取博客详情
+- `PUT /api/v1/blogs/:id` - 更新博客（需要认证）
+- `DELETE /api/v1/blogs/:id` - 删除博客（需要认证）
+- `POST /api/v1/blogs/sync-view-counts` - 手动同步浏览计数
 
-## 完整 API 端点
+### 用户管理
+- `GET /api/v1/users/profile` - 获取用户资料（需要认证）
 
-### 身份验证端点
-- **POST** `/api/v1/auth/register` - 用户注册（邮箱验证）
-- **POST** `/api/v1/auth/verify` - 邮箱验证码验证
-- **POST** `/api/v1/auth/login` - 用户登录（JWT 生成）
-- **POST** `/api/v1/auth/logout` - 用户登出
+### 搜索功能
+- `GET /api/v1/search/blogs` - 博客搜索（全文搜索）
+- `POST /api/v1/search/sync-all` - 同步所有博客到 Elasticsearch
+- `POST /api/v1/search/sync-recent` - 同步最近博客
 
-### 博客端点
-- **POST** `/api/v1/blogs` - 创建博客（需要认证，使用 JWT 用户 ID）
-- **GET** `/api/v1/blogs` - 获取博客列表（分页，可选认证）
-- **GET** `/api/v1/blogs/:id` - 根据 ID 获取博客（可选认证）
-- **PUT** `/api/v1/blogs/:id` - 更新博客（需要认证）
-- **DELETE** `/api/v1/blogs/:id` - 删除博客（需要认证）
-- **POST** `/api/v1/blogs/sync-view-counts` - 手动同步浏览计数（需要认证）
-
-### 作者端点
-- **GET** `/api/v1/authors/:author_id/blogs` - 获取作者博客列表（可选认证）
-
-### 用户端点
-- **GET** `/api/v1/users/profile` - 获取用户资料（需要认证，使用 JWT 用户 ID）
-
-### 系统端点
-- **GET** `/api/v1/ping` - 健康检查
+### 系统功能
+- `GET /api/v1/ping` - 健康检查
 
 ## 项目结构
 
 ```
 go-blog-back/
 ├── cmd/                    # 应用程序入口
-│   └── main.go            # 主程序入口
-├── internal/               # 内部包，不对外暴露
+├── internal/               # 内部包
 │   ├── config/            # 配置管理
-│   │   ├── config.go      # 配置初始化
-│   │   └── settings/      # 配置文件
 │   ├── db/                # 数据库连接
-│   │   ├── mysql.go       # MySQL 连接管理
-│   │   └── redis.go       # Redis 连接管理
 │   ├── handlers/          # HTTP 处理器
-│   │   ├── auth_handler.go    # 身份验证处理器
-│   │   ├── blog_handler.go    # 博客处理器
-│   │   ├── ping_handler.go    # 健康检查处理器
-│   │   └── user_handler.go    # 用户处理器
 │   ├── middlewares/       # 中间件
-│   │   ├── auth_middleware.go     # JWT 认证中间件
-│   │   ├── cors_middleware.go     # CORS 中间件
-│   │   └── gzip_middleware.go     # Gzip 压缩中间件
 │   ├── models/            # 数据模型
-│   │   ├── blog.go        # 博客模型
-│   │   ├── responses.go   # 安全响应类型
-│   │   └── user.go        # 用户模型
 │   ├── repositories/      # 数据访问层
-│   │   ├── blog_repository.go    # 博客数据访问
-│   │   └── user_repository.go    # 用户数据访问
 │   ├── routes/            # 路由定义
-│   │   ├── auth_route.go      # 身份验证路由
-│   │   ├── blog_route.go      # 博客路由
-│   │   ├── ping_route.go      # 健康检查路由
-│   │   └── user_route.go      # 用户路由
+│   ├── search/            # 搜索服务
 │   └── services/          # 业务逻辑层
-│       ├── auth_service.go      # 身份验证服务
-│       ├── blog_service.go      # 博客服务
-│       ├── redis_counter_service.go # Redis 计数服务
-│       ├── sync_service.go      # 同步服务
-│       └── user_service.go      # 用户服务
-├── pkg/                   # 公共包，可对外暴露
-│   ├── constants/         # 常量定义
-│   ├── convert/           # 数据转换工具
-│   ├── logger/            # 日志工具
-│   └── response/          # 响应处理
+├── pkg/                   # 公共包
 ├── docs/                  # 文档目录
-├── scripts/               # 脚本文件
-├── bin/                   # 编译输出目录
-├── tmp/                   # 临时文件
-├── Makefile              # 构建脚本
-├── docker-compose.yml    # Docker 配置
-├── go.mod               # Go 模块文件
-└── README.md            # 项目说明
+└── scripts/               # 脚本文件
 ```
 
-## 数据库模型
+## 核心功能
 
-### 用户模型
+### Elasticsearch 搜索系统
+
+**特性**:
+- 全文搜索支持标题、内容、摘要
+- IK 中文分词器
+- 智能相关性评分
+- 自动数据同步
+- 容错机制和优雅降级
+
+**使用方法**:
+```go
+// 搜索博客
+searchService := search.GetSearchService()
+result, err := searchService.SearchBlogs("Go语言", 1, 10)
+
+// 数据同步
+err := searchService.SyncAllBlogs()
+err := searchService.SyncRecentBlogs(24)
+```
+
+### 数据库模型
+
+**用户模型**:
 ```go
 type User struct {
     ID        int       `json:"id" gorm:"primaryKey"`
@@ -118,7 +90,7 @@ type User struct {
 }
 ```
 
-### 博客模型
+**博客模型**:
 ```go
 type Blog struct {
     ID        int       `json:"id" gorm:"primaryKey"`
@@ -130,7 +102,7 @@ type Blog struct {
     Status    int       `json:"status" gorm:"default:0;comment:0-草稿，1-已发布，2-已归档"`
     ViewCount int       `json:"view_count" gorm:"default:0"`
     CreatedAt time.Time `json:"created_at" gorm:"autoCreateTime"`
-    UpdatedAt time.Time `json:"updated_at" gorm:"autoUpdateTime"`
+    UpdatedAt time.Time `json:"updated_at" gorm:"autoUpdateTime"}
 }
 ```
 
@@ -731,69 +703,38 @@ func GetBlog(ctx *gin.Context) {
 - 实现适当的错误处理和降级机制
 - 使用批量操作提高性能
 
-## 启动和构建
+## 开发流程
 
-### 使用 Makefile
+### 1. 添加新功能
 
-```bash
-# 构建项目
-make build
+1. **定义模型** (internal/models/) - 定义数据结构和 GORM 标签
+2. **创建仓库** (internal/repositories/) - 实现数据访问层
+3. **实现服务** (internal/services/) - 实现业务逻辑和 Redis 集成
+4. **创建处理器** (internal/handlers/) - 实现 HTTP 处理和 JWT 上下文使用
+5. **配置路由** (internal/routes/) - 配置 API 路由和中间件
 
-# 运行项目
-make run
+### 2. 安全开发流程
 
-# 开发模式（热重载）
-make dev
+1. **身份验证**: 为需要保护的端点添加适当的认证中间件
+2. **用户上下文**: 使用 JWT 上下文而不是请求参数获取用户信息
+3. **输入验证**: 使用 Gin 绑定标签验证所有输入
+4. **错误处理**: 实现适当的错误处理和日志记录
+5. **权限检查**: 验证用户权限和角色
+6. **敏感信息保护**: 使用安全响应类型，确保 API 响应不包含敏感信息
 
-# 启动 Docker
-make docker-up
+### 3. 数据库操作
 
-# 停止 Docker
-make docker-down
+- 使用 `db.GetMysqlConn()` 获取数据库连接
+- 使用 GORM 进行 CRUD 操作
+- 支持链式调用和预加载
+- 实现适当的错误处理
 
-# 清理构建文件
-make clean
-```
+### 4. 缓存操作
 
-### 启动顺序
-
-1. **启动基础服务**
-   ```bash
-   # 启动MySQL和Redis
-   make docker-up
-   ```
-
-2. **启动应用**
-   ```bash
-   # 启动Go应用（会自动启动Redis计数同步服务）
-   make run
-   ```
-
-3. **验证服务**
-   ```bash
-   # 检查应用状态
-   curl http://localhost:8080/api/v1/ping
-   
-   # 检查Redis计数同步日志
-   # 应用启动时会显示 "Starting blog view count sync service"
-   ```
-
-### Redis计数系统启动
-
-应用启动时会自动：
-
-1. **初始化Redis连接**
-2. **启动后台同步服务**
-3. **执行初始数据同步**
-4. **开始定时同步任务（每5分钟）**
-
-可以通过以下日志确认服务正常启动：
-
-```
-{"level":"info","msg":"Starting blog view count sync service"}
-{"level":"info","msg":"Starting blog view count sync"}
-{"level":"info","msg":"Blog view count sync completed successfully"}
-```
+- 使用 `db.GetRedisConn()` 获取 Redis 客户端
+- 支持 String、Hash、List 等数据结构
+- 实现适当的错误处理和降级机制
+- 使用批量操作提高性能
 
 ## 代码规范
 
@@ -903,6 +844,26 @@ if !exists {
 - **查看验证键**: `verify:*` 查看邮箱验证数据
 - **监控过期时间**: 检查键的 TTL 设置
 - **检查实时值**: 监控计数器的实时值
+
+### Elasticsearch监控
+
+可以通过Elasticsearch的API或Kibana监控搜索状态：
+
+- **索引健康**: 检查博客索引的状态和健康度
+- **搜索性能**: 监控搜索响应时间和吞吐量
+- **文档数量**: 查看已索引的博客文档数量
+- **存储使用**: 监控索引的磁盘使用情况
+
+```bash
+# 检查Elasticsearch集群状态
+curl -X GET "http://localhost:9200/_cluster/health"
+
+# 查看博客索引信息
+curl -X GET "http://localhost:9200/blogs/_stats"
+
+# 测试搜索功能
+curl -X GET "http://localhost:8080/api/v1/search/blogs?q=测试"
+```
 
 ### phpMyAdmin监控
 

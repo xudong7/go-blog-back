@@ -3,6 +3,9 @@ package services
 import (
 	"go-blog-back/internal/models"
 	"go-blog-back/internal/repositories"
+	"go-blog-back/internal/search"
+	"go-blog-back/pkg/logger"
+	"go.uber.org/zap"
 )
 
 type BlogCreateRequest struct {
@@ -45,6 +48,16 @@ func CreateBlog(req *BlogCreateRequest, authorID int) (*models.SafeBlog, error) 
 	if err != nil {
 		return nil, err
 	}
+	
+	// 异步索引到Elasticsearch
+	go func() {
+		searchService := search.GetSearchService()
+		if err := searchService.IndexBlog(blog); err != nil {
+			logger.Logger.Error("Failed to index blog to Elasticsearch", 
+				zap.Error(err), 
+				zap.Int("blog_id", blog.ID))
+		}
+	}()
 	
 	// 返回安全的博客响应
 	safeBlog := blog.ToSafeBlog()
@@ -188,6 +201,16 @@ func UpdateBlog(id int, req *BlogUpdateRequest) (*models.SafeBlog, error) {
 		return nil, err
 	}
 	
+	// 异步更新Elasticsearch索引
+	go func() {
+		searchService := search.GetSearchService()
+		if err := searchService.UpdateBlog(blog); err != nil {
+			logger.Logger.Error("Failed to update blog in Elasticsearch", 
+				zap.Error(err), 
+				zap.Int("blog_id", blog.ID))
+		}
+	}()
+	
 	// 返回安全的博客响应
 	safeBlog := blog.ToSafeBlog()
 	return &safeBlog, nil
@@ -195,5 +218,20 @@ func UpdateBlog(id int, req *BlogUpdateRequest) (*models.SafeBlog, error) {
 
 // 删除博客
 func DeleteBlog(id int) error {
-	return repositories.DeleteBlog(id)
+	// 先从数据库删除
+	if err := repositories.DeleteBlog(id); err != nil {
+		return err
+	}
+	
+	// 异步从Elasticsearch删除索引
+	go func() {
+		searchService := search.GetSearchService()
+		if err := searchService.DeleteBlog(id); err != nil {
+			logger.Logger.Error("Failed to delete blog from Elasticsearch", 
+				zap.Error(err), 
+				zap.Int("blog_id", id))
+		}
+	}()
+	
+	return nil
 }

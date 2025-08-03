@@ -29,6 +29,7 @@ func main() {
 	routes.UserRoute(r)
 	routes.AuthRoute(r)
 	routes.BlogRoute(r)
+	routes.RegisterSearchRoutes(r)
 
 	// Start blog view count sync service
 	services.StartBlogViewCountSync()
