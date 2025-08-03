@@ -28,11 +28,17 @@ Production-ready Go blog backend with clean architecture, security measures, and
 2. **Layer Architecture**:
    - **Models** (`internal/models/`): Data structures with GORM tags
    - **Repositories** (`internal/repositories/`): Data access layer
-   - **Services** (`internal/services/`): Business logic with Redis integration
+   - **Services** (`internal/services/`): Business logic with singleton pattern
    - **Handlers** (`internal/handlers/`): HTTP request handlers with JWT context
    - **Routes** (`internal/routes/`): Route definitions with middleware
 
-3. **Configuration**: YAML in `internal/config/settings/common.yml` with Viper and environment variable support
+3. **Service Container Pattern** (`internal/services/interfaces.go`):
+   - **Singleton Services**: All services use singleton pattern with `sync.Once`
+   - **Service Container**: `Services` struct manages all service instances
+   - **Dependency Injection**: Services are created once and reused throughout the application
+   - **Service Access**: Use `GetServices()` or individual getters like `GetBlogService()`
+
+4. **Configuration**: YAML in `internal/config/settings/common.yml` with Viper and environment variable support
 
 ### Core Features
 
@@ -51,8 +57,15 @@ Production-ready Go blog backend with clean architecture, security measures, and
    - Automatic blog data synchronization
    - Graceful degradation when unavailable
    - Manual sync via admin APIs
+   - **Search Service** (`internal/services/search/`): Dedicated search service with index management
 
-4. **Middleware Stack**:
+4. **Service Organization**:
+   - **Core Services**: `AuthService`, `BlogService`, `UserService`, `CounterService`, `SyncService`
+   - **Search Module**: `SearchService` with `BlogIndexManager` for Elasticsearch operations
+   - **Inter-Service Communication**: Services communicate through well-defined interfaces
+   - **Request/Response Types**: All service request/response types defined in `interfaces.go`
+
+5. **Middleware Stack**:
    - JWT authentication (Required, Optional, Admin-only)
    - CORS handling
    - Gzip compression (60-80% bandwidth reduction)
@@ -132,6 +145,15 @@ type Blog struct {
 
 **Development Pattern**: Models → Repositories → Services → Handlers → Routes
 
+**Service Usage Pattern**:
+```go
+// Get service instance
+blogService := services.GetBlogService()
+
+// Use service methods
+blog, err := blogService.GetBlogByID(ctx, id)
+```
+
 ## Security Guidelines
 
 ### JWT Authentication
@@ -182,15 +204,17 @@ METHOD /api/v1/endpoint
 ## Performance Guidelines
 
 ### Redis Integration
-- Use `redis_counter_service.go` for blog view counting
+- Use `services.GetCounterService()` for blog view counting
 - Implement MySQL fallback for Redis errors
 - Use batch operations with Redis pipeline
 - Follow key naming patterns: `blog:view:{id}`, `verify:{username}:{email}`
+- **Counter Service**: Provides view counting with Redis caching and MySQL persistence
 
 ### Elasticsearch Integration
-- Use `search.GetSearchService()` for search operations
+- Use `services.GetSearchService()` for search operations
 - Implement graceful degradation when ES is unavailable
 - Automatic data synchronization on blog CRUD operations
+- **Search Service Features**: Full-text search, index management, batch synchronization
 
 ### Response Optimization
 - Gzip compression enabled by default

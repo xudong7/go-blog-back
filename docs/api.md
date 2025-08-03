@@ -2,14 +2,16 @@
 
 ## 概述
 
-Go Blog Backend 提供完整的 RESTful API，支持用户认证、博客管理、全文搜索等功能。
+Go Blog Backend 提供完整的 RESTful API，支持用户认证、博客管理、全文搜索、高性能计数等功能。采用清洁架构设计，具备企业级安全措施和性能优化。
 
 ## 基础信息
 
 - **基础URL**: `http://localhost:8080/api/v1`
-- **认证方式**: JWT Bearer Token
+- **认证方式**: JWT Bearer Token (24小时过期)
 - **数据格式**: JSON
 - **字符编码**: UTF-8
+- **压缩支持**: Gzip (60-80%带宽减少)
+- **版本**: v1
 
 ## 通用响应格式
 
@@ -90,19 +92,24 @@ curl -X GET "http://localhost:8080/api/v1/users/profile" \
   "status": 1
 }
 ```
+**注意**: 不需要提供 `author_id`，系统会自动从JWT上下文中获取用户ID
 
 **获取博客列表**: `GET /api/v1/blogs` (可选认证)
 - `page`: 页码（默认1）
 - `limit`: 每页数量（默认10，最大100）
-- `status`: 博客状态（可选）
+- `status`: 博客状态（可选：0-草稿，1-已发布，2-已归档）
 
 **获取博客详情**: `GET /api/v1/blogs/:id` (可选认证)
+- 自动增加浏览计数（Redis缓存，5分钟同步到MySQL）
 
 **更新博客**: `PUT /api/v1/blogs/:id` (需要认证)
+- 只有博客作者可以更新自己的博客
 
 **删除博客**: `DELETE /api/v1/blogs/:id` (需要认证)
+- 只有博客作者可以删除自己的博客
 
-**同步浏览计数**: `POST /api/v1/blogs/sync-view-counts` (需要认证)
+**同步浏览计数**: `POST /api/v1/blogs/sync-view-counts` (需要认证，管理员权限)
+- 手动触发Redis计数到MySQL的同步
 
 ### 用户管理模块
 
@@ -119,14 +126,24 @@ curl -X GET "http://localhost:8080/api/v1/users/profile" \
 - `page`: 页码（默认1）
 - `limit`: 每页数量（默认10，最大100）
 
-**同步所有博客**: `POST /api/v1/search/sync-all` (需要认证)
+**搜索特性**:
+- 全文搜索支持标题、内容、摘要
+- IK中文分词器
+- 智能权重配置：标题(2.0x)、摘要(1.5x)、作者(1.2x)、内容(1.0x)
+- 模糊搜索支持
+- 只搜索已发布的博客（status=1）
+- 相关性评分排序
 
-**同步最近博客**: `POST /api/v1/search/sync-recent` (需要认证)
+**同步所有博客**: `POST /api/v1/search/sync-all` (需要认证，管理员权限)
+- 将所有博客数据同步到Elasticsearch
+
+**同步最近博客**: `POST /api/v1/search/sync-recent` (需要认证，管理员权限)
 ```json
 {
   "hours": 24
 }
 ```
+- 同步指定小时数内的博客数据
 
 ### 系统模块
 

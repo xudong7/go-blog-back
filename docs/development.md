@@ -201,11 +201,15 @@ func GetUserByID(id int) (*models.User, error) {
 ```
 
 #### Services 层 (internal/services/)
-业务逻辑层，处理业务规则和 Redis 集成：
+业务逻辑层，使用单例模式和服务容器：
 
 ```go
+// 服务使用模式
 func GetUserByID(id int) (*models.SafeUser, error) {
-    user, err := repositories.GetUserByID(id)
+    // 获取服务实例
+    userService := services.GetUserService()
+    
+    user, err := userService.GetUserByID(id)
     if err != nil {
         return nil, err
     }
@@ -214,6 +218,13 @@ func GetUserByID(id int) (*models.SafeUser, error) {
     return &safeUser, nil
 }
 ```
+
+**服务组织结构**:
+- **核心服务**: `AuthService`, `BlogService`, `UserService`, `CounterService`, `SyncService`
+- **搜索模块**: `SearchService` 位于 `internal/services/search/` 目录
+- **服务容器**: `Services` 结构管理所有服务实例
+- **单例模式**: 使用 `sync.Once` 确保服务只创建一次
+- **依赖注入**: 服务间通过构造函数进行依赖注入
 
 #### Handlers 层 (internal/handlers/)
 HTTP 处理层，处理 HTTP 请求和 JWT 上下文：
@@ -491,7 +502,8 @@ func GetBlogByID(id int) (*models.Blog, error) {
     }
     
     // 使用Redis增加浏览计数（异步）
-    go services.IncrementBlogViewCount(id)
+    counterService := services.GetCounterService()
+    go counterService.IncrementBlogViewCount(context.Background(), id)
     
     return blog, nil
 }
@@ -499,18 +511,22 @@ func GetBlogByID(id int) (*models.Blog, error) {
 
 #### 2. 获取浏览计数
 ```go
+// 获取计数服务
+counterService := services.GetCounterService()
+
 // 单个博客计数
-viewCount, err := services.GetBlogViewCount(blogID)
+viewCount, err := counterService.GetBlogViewCount(context.Background(), blogID)
 
 // 批量获取博客计数
 blogIDs := []int{1, 2, 3}
-viewCounts, err := services.GetBlogViewCountsBatch(blogIDs)
+viewCounts, err := counterService.GetBlogViewCountsBatch(context.Background(), blogIDs)
 ```
 
 #### 3. 手动同步
 ```go
 // 手动触发同步（管理员API）
-err := services.SyncBlogViewCountsToMySQL()
+counterService := services.GetCounterService()
+err := counterService.SyncBlogViewCountsToMySQL(context.Background())
 ```
 
 ### Redis 键设计
@@ -556,7 +572,8 @@ err := services.SyncBlogViewCountsToMySQL()
 
 ```go
 // 获取多个博客的浏览计数
-viewCounts, err := services.GetBlogViewCountsBatch(blogIDs)
+counterService := services.GetCounterService()
+viewCounts, err := counterService.GetBlogViewCountsBatch(context.Background(), blogIDs)
 for i := range blogs {
     if count, exists := viewCounts[blogs[i].ID]; exists {
         blogs[i].ViewCount = int(count)
@@ -569,7 +586,8 @@ for i := range blogs {
 
 ```go
 // 自动降级逻辑（已在服务层实现）
-viewCount, err := services.GetBlogViewCount(blogID)
+counterService := services.GetCounterService()
+viewCount, err := counterService.GetBlogViewCount(context.Background(), blogID)
 // 如果Redis故障，会自动从MySQL获取
 ```
 
@@ -792,7 +810,8 @@ logger.Logger.Info("用户登录成功", zap.String("username", username))
 ### 1. Redis 错误处理
 ```go
 // 始终处理 Redis 错误并提供 MySQL 降级
-viewCount, err := services.GetBlogViewCount(blogID)
+counterService := services.GetCounterService()
+viewCount, err := counterService.GetBlogViewCount(context.Background(), blogID)
 if err != nil {
     // 自动降级到 MySQL，记录错误日志
     logger.Logger.Error("Redis error, falling back to MySQL", zap.Error(err))
@@ -802,7 +821,8 @@ if err != nil {
 ### 2. 数据库错误处理
 ```go
 // 使用适当的 HTTP 状态码
-user, err := services.GetUserByID(id)
+userService := services.GetUserService()
+user, err := userService.GetUserByID(id)
 if err != nil {
     if errors.Is(err, gorm.ErrRecordNotFound) {
         response.NotFound(ctx)

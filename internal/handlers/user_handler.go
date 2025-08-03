@@ -26,7 +26,8 @@ func GetUserProfile(ctx *gin.Context) {
 		return
 	}
 
-	user, err := services.GetUserByID(int(id))
+	userService := services.GetUserService()
+	user, err := userService.GetUserByID(ctx, int(id))
 	if err != nil {
 		response.InternalServerError(ctx)
 		return

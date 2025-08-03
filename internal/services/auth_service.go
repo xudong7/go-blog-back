@@ -12,14 +12,29 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/redis/go-redis/v9"
 	"github.com/spf13/viper"
 	"golang.org/x/crypto/bcrypt"
 	"gopkg.in/gomail.v2"
 )
 
+// AuthService 认证服务实现
+type AuthService struct {
+	redisClient *redis.Client
+	config      *viper.Viper
+}
+
+// NewAuthService 创建认证服务实例
+func NewAuthService() *AuthService {
+	return &AuthService{
+		redisClient: db.GetRedisConn(),
+		config:      viper.GetViper(),
+	}
+}
+
 // getJWTSecret 从配置中获取JWT密钥
-func getJWTSecret() []byte {
-	secret := viper.GetString("jwt.secret")
+func (s *AuthService) getJWTSecret() []byte {
+	secret := s.config.GetString("jwt.secret")
 	if secret == "" {
 		// 如果未配置，回退到默认密钥
 		return []byte("your-secret-key-change-in-production")
@@ -27,35 +42,8 @@ func getJWTSecret() []byte {
 	return []byte(secret)
 }
 
-// RegisterRequest 表示用户注册请求
-type RegisterRequest struct {
-	Username string `json:"username" binding:"required,min=3,max=20"`
-	Email    string `json:"email" binding:"required,email"`
-	Password string `json:"password" binding:"required,min=6"`
-}
-
-// LoginRequest 表示用户登录请求
-type LoginRequest struct {
-	Username string `json:"username" binding:"required"`
-	Password string `json:"password" binding:"required"`
-}
-
-// VerifyEmailRequest 表示邮箱验证请求
-type VerifyEmailRequest struct {
-	Username string `json:"username" binding:"required"`
-	Email    string `json:"email" binding:"required,email"`
-	Password string `json:"password" binding:"required,min=6"`
-	Code     string `json:"code" binding:"required,len=6"`
-}
-
-// AuthResponse 表示认证响应
-type AuthResponse struct {
-	Token string          `json:"token"`
-	User  models.SafeUser `json:"user"`
-}
-
 // RegisterUser 通过发送验证码注册新用户
-func RegisterUser(req *RegisterRequest) (map[string]string, error) {
+func (s *AuthService) RegisterUser(ctx context.Context, req *RegisterRequest) (map[string]string, error) {
 	// 检查用户是否已存在
 	exists, err := repositories.CheckUserExists(req.Username, req.Email)
 	if err != nil {
@@ -66,11 +54,11 @@ func RegisterUser(req *RegisterRequest) (map[string]string, error) {
 	}
 
 	// 生成6位验证码
-	code := generateVerificationCode()
+	code := s.generateVerificationCode()
 
 	// 在Redis中存储验证码，设置过期时间（5分钟）
 	redisKey := fmt.Sprintf("verify:%s:%s", req.Username, req.Email)
-	expiration := time.Duration(viper.GetInt("email.verification_code.expire_minutes")) * time.Minute
+	expiration := time.Duration(s.config.GetInt("email.verification_code.expire_minutes")) * time.Minute
 	if expiration == 0 {
 		expiration = 5 * time.Minute // 默认5分钟
 	}
@@ -84,19 +72,19 @@ func RegisterUser(req *RegisterRequest) (map[string]string, error) {
 	}
 
 	// 以哈希形式在Redis中存储数据
-	err = db.GetRedisConn().HSet(context.Background(), redisKey, userData).Err()
+	err = s.redisClient.HSet(ctx, redisKey, userData).Err()
 	if err != nil {
 		return nil, err
 	}
 
 	// 为整个哈希设置过期时间
-	err = db.GetRedisConn().Expire(context.Background(), redisKey, expiration).Err()
+	err = s.redisClient.Expire(ctx, redisKey, expiration).Err()
 	if err != nil {
 		return nil, err
 	}
 
 	// 发送验证邮件
-	err = sendVerificationEmail(req.Email, req.Username, code)
+	err = s.sendVerificationEmail(req.Email, req.Username, code)
 	if err != nil {
 		return nil, fmt.Errorf("failed to send verification email: %v", err)
 	}
@@ -108,7 +96,7 @@ func RegisterUser(req *RegisterRequest) (map[string]string, error) {
 }
 
 // LoginUser 认证用户并返回JWT令牌
-func LoginUser(req *LoginRequest) (*AuthResponse, error) {
+func (s *AuthService) LoginUser(ctx context.Context, req *LoginRequest) (*AuthResponse, error) {
 	// 通过用户名查找用户
 	user, err := repositories.GetUserByUsername(req.Username)
 	if err != nil {
@@ -126,7 +114,7 @@ func LoginUser(req *LoginRequest) (*AuthResponse, error) {
 	}
 
 	// 生成JWT令牌
-	token, err := generateJWTToken(user)
+	token, err := s.generateJWTToken(user)
 	if err != nil {
 		return nil, err
 	}
@@ -138,23 +126,23 @@ func LoginUser(req *LoginRequest) (*AuthResponse, error) {
 }
 
 // generateJWTToken 为用户生成JWT令牌
-func generateJWTToken(user *models.User) (string, error) {
+func (s *AuthService) generateJWTToken(user *models.User) (string, error) {
 	claims := jwt.MapClaims{
 		"user_id":  user.ID,
 		"username": user.Username,
 		"email":    user.Email,
 		"role":     user.Role,
 		"status":   user.Status,
-		"exp":      time.Now().Add(getJWTExpiration()).Unix(),
+		"exp":      time.Now().Add(s.getJWTExpiration()).Unix(),
 		"iat":      time.Now().Unix(),
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(getJWTSecret())
+	return token.SignedString(s.getJWTSecret())
 }
 
-func getJWTExpiration() time.Duration {
-	expiration := viper.GetInt("jwt.expiration_hours")
+func (s *AuthService) getJWTExpiration() time.Duration {
+	expiration := s.config.GetInt("jwt.expiration_hours")
 	if expiration <= 0 {
 		return 24 * time.Hour // 默认24小时
 	}
@@ -162,12 +150,12 @@ func getJWTExpiration() time.Duration {
 }
 
 // ValidateToken 验证JWT令牌并返回声明
-func ValidateToken(tokenString string) (jwt.MapClaims, error) {
+func (s *AuthService) ValidateToken(tokenString string) (map[string]interface{}, error) {
 	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, errors.New("unexpected signing method")
 		}
-		return getJWTSecret(), nil
+		return s.getJWTSecret(), nil
 	})
 
 	if err != nil {
@@ -182,10 +170,10 @@ func ValidateToken(tokenString string) (jwt.MapClaims, error) {
 }
 
 // VerifyEmail 验证邮箱并创建用户账户
-func VerifyEmail(req *VerifyEmailRequest) (*AuthResponse, error) {
+func (s *AuthService) VerifyEmail(ctx context.Context, req *VerifyEmailRequest) (*AuthResponse, error) {
 	// 从Redis获取验证数据
 	redisKey := fmt.Sprintf("verify:%s:%s", req.Username, req.Email)
-	verificationData, err := db.GetRedisConn().HGetAll(context.Background(), redisKey).Result()
+	verificationData, err := s.redisClient.HGetAll(ctx, redisKey).Result()
 	if err != nil {
 		return nil, errors.New("verification session expired or invalid")
 	}
@@ -230,10 +218,10 @@ func VerifyEmail(req *VerifyEmailRequest) (*AuthResponse, error) {
 	}
 
 	// 从Redis删除验证数据
-	db.GetRedisConn().Del(context.Background(), redisKey)
+	s.redisClient.Del(ctx, redisKey)
 
 	// 生成JWT令牌
-	token, err := generateJWTToken(user)
+	token, err := s.generateJWTToken(user)
 	if err != nil {
 		return nil, err
 	}
@@ -245,18 +233,18 @@ func VerifyEmail(req *VerifyEmailRequest) (*AuthResponse, error) {
 }
 
 // generateVerificationCode 生成6位验证码
-func generateVerificationCode() string {
+func (s *AuthService) generateVerificationCode() string {
 	code := rand.IntN(900000) + 100000 // 100000 to 999999
 	return strconv.Itoa(code)
 }
 
 // sendVerificationEmail 向用户发送验证邮件
-func sendVerificationEmail(email, username, code string) error {
-	smtpHost := viper.GetString("email.smtp.host")
-	smtpPort := viper.GetInt("email.smtp.port")
-	smtpUsername := viper.GetString("email.smtp.username")
-	smtpPassword := viper.GetString("email.smtp.password")
-	fromEmail := viper.GetString("email.from")
+func (s *AuthService) sendVerificationEmail(email, username, code string) error {
+	smtpHost := s.config.GetString("email.smtp.host")
+	smtpPort := s.config.GetInt("email.smtp.port")
+	smtpUsername := s.config.GetString("email.smtp.username")
+	smtpPassword := s.config.GetString("email.smtp.password")
+	fromEmail := s.config.GetString("email.from")
 
 	if smtpHost == "" || smtpUsername == "" || smtpPassword == "" {
 		return errors.New("email configuration is not complete")

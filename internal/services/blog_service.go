@@ -1,36 +1,29 @@
 package services
 
 import (
+	"context"
 	"go-blog-back/internal/models"
 	"go-blog-back/internal/repositories"
-	"go-blog-back/internal/search"
+	"go-blog-back/internal/services/search"
 	"go-blog-back/pkg/logger"
+
 	"go.uber.org/zap"
 )
 
-type BlogCreateRequest struct {
-	Title   string `json:"title" binding:"required,min=1,max=255"`
-	Content string `json:"content" binding:"required,min=1"`
-	Summary string `json:"summary"`
-	Status  int    `json:"status" binding:"omitempty,oneof=0 1 2"`
+// BlogService 博客服务实现
+type BlogService struct {
+	searchService *search.SearchService
 }
 
-type BlogUpdateRequest struct {
-	Title   string `json:"title" binding:"omitempty,min=1,max=255"`
-	Content string `json:"content" binding:"omitempty,min=1"`
-	Summary string `json:"summary"`
-	Status  int    `json:"status" binding:"omitempty,oneof=0 1 2"`
+// NewBlogService 创建博客服务实例
+func NewBlogService() *BlogService {
+	return &BlogService{
+		searchService: search.GetSearchService(),
+	}
 }
 
-type BlogListResponse struct {
-	Blogs []models.SafeBlog `json:"blogs"`
-	Total int64             `json:"total"`
-	Page  int               `json:"page"`
-	Limit int               `json:"limit"`
-}
-
-// 创建博客
-func CreateBlog(req *BlogCreateRequest, authorID int) (*models.SafeBlog, error) {
+// CreateBlog 创建博客
+func (s *BlogService) CreateBlog(ctx context.Context, req *BlogCreateRequest, authorID int) (*models.SafeBlog, error) {
 	blog := &models.Blog{
 		Title:    req.Title,
 		Content:  req.Content,
@@ -48,45 +41,45 @@ func CreateBlog(req *BlogCreateRequest, authorID int) (*models.SafeBlog, error) 
 	if err != nil {
 		return nil, err
 	}
-	
+
 	// 异步索引到Elasticsearch
 	go func() {
-		searchService := search.GetSearchService()
-		if err := searchService.IndexBlog(blog); err != nil {
-			logger.Logger.Error("Failed to index blog to Elasticsearch", 
-				zap.Error(err), 
+		if err := s.searchService.IndexBlog(blog); err != nil {
+			logger.Logger.Error("Failed to index blog to Elasticsearch",
+				zap.Error(err),
 				zap.Int("blog_id", blog.ID))
 		}
 	}()
-	
+
 	// 返回安全的博客响应
 	safeBlog := blog.ToSafeBlog()
 	return &safeBlog, nil
 }
 
-// 根据ID获取博客并增加浏览量
-func GetBlogByID(id int) (*models.SafeBlog, error) {
+// GetBlogByID 根据ID获取博客并增加浏览量
+func (s *BlogService) GetBlogByID(ctx context.Context, id int) (*models.SafeBlog, error) {
 	blog, err := repositories.GetBlogByID(id)
 	if err != nil {
 		return nil, err
 	}
 
 	// 从 Redis 获取浏览量，如果没有则使用数据库
-	viewCount, err := GetBlogViewCount(id)
+	counterService := GetCounterService()
+	viewCount, err := counterService.GetBlogViewCount(ctx, id)
 	if err == nil {
 		blog.ViewCount = int(viewCount)
 	}
 
 	// 增加浏览量
-	go IncrementBlogViewCount(id)
+	go counterService.IncrementBlogViewCount(ctx, id)
 
 	// 返回安全的博客响应
 	safeBlog := blog.ToSafeBlog()
 	return &safeBlog, nil
 }
 
-// 获取博客列表（分页）
-func GetBlogs(page, limit int, status *int) (*BlogListResponse, error) {
+// GetBlogs 获取博客列表（分页）
+func (s *BlogService) GetBlogs(ctx context.Context, page, limit int, status *int) (*BlogListResponse, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -101,12 +94,13 @@ func GetBlogs(page, limit int, status *int) (*BlogListResponse, error) {
 
 	// 从 Redis 获取浏览量，以提高性能
 	if len(blogs) > 0 {
+		counterService := GetCounterService()
 		blogIDs := make([]int, len(blogs))
 		for i, blog := range blogs {
 			blogIDs[i] = blog.ID
 		}
 
-		viewCounts, err := GetBlogViewCountsBatch(blogIDs)
+		viewCounts, err := counterService.GetBlogViewCountsBatch(ctx, blogIDs)
 		if err == nil {
 			// 更新博客的浏览量（从 Redis 获取）
 			for i := range blogs {
@@ -128,8 +122,8 @@ func GetBlogs(page, limit int, status *int) (*BlogListResponse, error) {
 	}, nil
 }
 
-// 根据作者ID获取博客列表（分页）
-func GetBlogsByAuthor(authorID, page, limit int) (*BlogListResponse, error) {
+// GetBlogsByAuthor 根据作者ID获取博客列表（分页）
+func (s *BlogService) GetBlogsByAuthor(ctx context.Context, authorID, page, limit int) (*BlogListResponse, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -144,12 +138,13 @@ func GetBlogsByAuthor(authorID, page, limit int) (*BlogListResponse, error) {
 
 	// 从 Redis 获取浏览量，以提高性能
 	if len(blogs) > 0 {
+		counterService := GetCounterService()
 		blogIDs := make([]int, len(blogs))
 		for i, blog := range blogs {
 			blogIDs[i] = blog.ID
 		}
 
-		viewCounts, err := GetBlogViewCountsBatch(blogIDs)
+		viewCounts, err := counterService.GetBlogViewCountsBatch(ctx, blogIDs)
 		if err == nil {
 			// 更新博客的浏览量（从 Redis 获取）
 			for i := range blogs {
@@ -171,8 +166,8 @@ func GetBlogsByAuthor(authorID, page, limit int) (*BlogListResponse, error) {
 	}, nil
 }
 
-// 更新博客
-func UpdateBlog(id int, req *BlogUpdateRequest) (*models.SafeBlog, error) {
+// UpdateBlog 更新博客
+func (s *BlogService) UpdateBlog(ctx context.Context, id int, req *BlogUpdateRequest) (*models.SafeBlog, error) {
 	blog, err := repositories.GetBlogByID(id)
 	if err != nil {
 		return nil, err
@@ -200,38 +195,36 @@ func UpdateBlog(id int, req *BlogUpdateRequest) (*models.SafeBlog, error) {
 	if err != nil {
 		return nil, err
 	}
-	
+
 	// 异步更新Elasticsearch索引
 	go func() {
-		searchService := search.GetSearchService()
-		if err := searchService.UpdateBlog(blog); err != nil {
-			logger.Logger.Error("Failed to update blog in Elasticsearch", 
-				zap.Error(err), 
+		if err := s.searchService.UpdateBlog(blog); err != nil {
+			logger.Logger.Error("Failed to update blog in Elasticsearch",
+				zap.Error(err),
 				zap.Int("blog_id", blog.ID))
 		}
 	}()
-	
+
 	// 返回安全的博客响应
 	safeBlog := blog.ToSafeBlog()
 	return &safeBlog, nil
 }
 
-// 删除博客
-func DeleteBlog(id int) error {
+// DeleteBlog 删除博客
+func (s *BlogService) DeleteBlog(ctx context.Context, id int) error {
 	// 先从数据库删除
 	if err := repositories.DeleteBlog(id); err != nil {
 		return err
 	}
-	
+
 	// 异步从Elasticsearch删除索引
 	go func() {
-		searchService := search.GetSearchService()
-		if err := searchService.DeleteBlog(id); err != nil {
-			logger.Logger.Error("Failed to delete blog from Elasticsearch", 
-				zap.Error(err), 
+		if err := s.searchService.DeleteBlog(id); err != nil {
+			logger.Logger.Error("Failed to delete blog from Elasticsearch",
+				zap.Error(err),
 				zap.Int("blog_id", id))
 		}
 	}()
-	
+
 	return nil
 }

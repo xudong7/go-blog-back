@@ -31,7 +31,8 @@ func AuthMiddleware() gin.HandlerFunc {
 		}
 
 		// 驗證JWT token
-		claims, err := services.ValidateToken(tokenString)
+		authService := services.GetAuthService()
+		claims, err := authService.ValidateToken(tokenString)
 		if err != nil {
 			c.JSON(http.StatusUnauthorized, gin.H{
 				"code":    401,
@@ -72,7 +73,8 @@ func OptionalAuthMiddleware() gin.HandlerFunc {
 		}
 
 		// 驗證JWT token
-		claims, err := services.ValidateToken(tokenString)
+		authService := services.GetAuthService()
+		claims, err := authService.ValidateToken(tokenString)
 		if err != nil {
 			// token無效，但不阻止請求，只是不設置用戶信息
 			c.Next()

@@ -12,20 +12,31 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
-// RedisCounterService 提供基于Redis的博客浏览量计数功能
-// 该服务通过在Redis中缓存浏览量并定期同步来减少MySQL负载
+// CounterService 计数服务实现
+type CounterService struct {
+	redisClient *redis.Client
+	mysqlDB     *gorm.DB
+}
+
+// NewCounterService 创建计数服务实例
+func NewCounterService() *CounterService {
+	return &CounterService{
+		redisClient: db.GetRedisConn(),
+		mysqlDB:     db.GetMysqlConn(),
+	}
+}
 
 // IncrementBlogViewCount 在Redis中增加博客文章的浏览量
 // 这是增加浏览量的首选方法，因为它减少了MySQL负载
 // 计数在Redis中缓存并定期同步到MySQL
-func IncrementBlogViewCount(blogID int) error {
-	ctx := context.Background()
+func (s *CounterService) IncrementBlogViewCount(ctx context.Context, blogID int) error {
 	key := fmt.Sprintf("blog:view:%d", blogID)
 
 	// 在Redis中增加浏览量
-	_, err := db.GetRedisConn().Incr(ctx, key).Result()
+	_, err := s.redisClient.Incr(ctx, key).Result()
 	if err != nil {
 		logger.Logger.Error("Failed to increment blog view count in Redis",
 			zap.Int("blog_id", blogID),
@@ -34,7 +45,7 @@ func IncrementBlogViewCount(blogID int) error {
 	}
 
 	// 设置过期时间（7天）以防止不活跃博客的内存泄漏
-	db.GetRedisConn().Expire(ctx, key, 7*24*time.Hour)
+	s.redisClient.Expire(ctx, key, 7*24*time.Hour)
 
 	return nil
 }
@@ -42,12 +53,11 @@ func IncrementBlogViewCount(blogID int) error {
 // GetBlogViewCount 获取博客文章的浏览量
 // 优先级顺序：Redis（最快） -> MySQL（回退）
 // 返回浏览量和遇到的任何错误
-func GetBlogViewCount(blogID int) (int64, error) {
-	ctx := context.Background()
+func (s *CounterService) GetBlogViewCount(ctx context.Context, blogID int) (int64, error) {
 	key := fmt.Sprintf("blog:view:%d", blogID)
 
 	// 首先尝试从Redis获取
-	count, err := db.GetRedisConn().Get(ctx, key).Result()
+	count, err := s.redisClient.Get(ctx, key).Result()
 	if err == nil {
 		// 在Redis中找到
 		return strconv.ParseInt(count, 10, 64)
@@ -65,7 +75,7 @@ func GetBlogViewCount(blogID int) (int64, error) {
 		ViewCount int64 `json:"view_count"`
 	}
 
-	err = db.GetMysqlConn().
+	err = s.mysqlDB.
 		Model(&models.Blog{}).
 		Select("view_count").
 		Where("id = ?", blogID).
@@ -76,7 +86,7 @@ func GetBlogViewCount(blogID int) (int64, error) {
 	}
 
 	// 在Redis中缓存以供未来请求
-	db.GetRedisConn().Set(ctx, key, blog.ViewCount, 7*24*time.Hour)
+	s.redisClient.Set(ctx, key, blog.ViewCount, 7*24*time.Hour)
 
 	return blog.ViewCount, nil
 }
@@ -84,12 +94,11 @@ func GetBlogViewCount(blogID int) (int64, error) {
 // SyncBlogViewCountsToMySQL 将所有博客浏览量从Redis同步到MySQL
 // 此函数由后台同步服务定期调用
 // 它使用Redis管道进行高效的批量操作，使用MySQL事务保证数据一致性
-func SyncBlogViewCountsToMySQL() error {
-	ctx := context.Background()
+func (s *CounterService) SyncBlogViewCountsToMySQL(ctx context.Context) error {
 	pattern := "blog:view:*"
 
 	// 从Redis获取所有博客浏览量键
-	keys, err := db.GetRedisConn().Keys(ctx, pattern).Result()
+	keys, err := s.redisClient.Keys(ctx, pattern).Result()
 	if err != nil {
 		logger.Logger.Error("Failed to get blog view keys from Redis", zap.Error(err))
 		return err
@@ -100,12 +109,12 @@ func SyncBlogViewCountsToMySQL() error {
 	}
 
 	// 从Redis获取所有浏览量
-	pipe := db.GetRedisConn().Pipeline()
+	pipe := s.redisClient.Pipeline()
 	cmds := make(map[int]*redis.StringCmd)
 
 	for _, key := range keys {
 		cmd := pipe.Get(ctx, key)
-		blogID := extractBlogIDFromKey(key)
+		blogID := s.extractBlogIDFromKey(key)
 		if blogID > 0 {
 			cmds[blogID] = cmd
 		}
@@ -118,8 +127,7 @@ func SyncBlogViewCountsToMySQL() error {
 	}
 
 	// 批量更新MySQL
-	mysqlDB := db.GetMysqlConn()
-	tx := mysqlDB.Begin()
+	tx := s.mysqlDB.Begin()
 
 	for blogID, cmd := range cmds {
 		countStr, err := cmd.Result()
@@ -164,8 +172,7 @@ func SyncBlogViewCountsToMySQL() error {
 }
 
 // GetBlogViewCountsBatch 从Redis获取多个博客的浏览量
-func GetBlogViewCountsBatch(blogIDs []int) (map[int]int64, error) {
-	ctx := context.Background()
+func (s *CounterService) GetBlogViewCountsBatch(ctx context.Context, blogIDs []int) (map[int]int64, error) {
 	result := make(map[int]int64)
 
 	if len(blogIDs) == 0 {
@@ -183,7 +190,7 @@ func GetBlogViewCountsBatch(blogIDs []int) (map[int]int64, error) {
 	}
 
 	// 在管道中从Redis获取所有值
-	pipe := db.GetRedisConn().Pipeline()
+	pipe := s.redisClient.Pipeline()
 	cmds := make(map[int]*redis.StringCmd)
 
 	for _, key := range keys {
@@ -196,7 +203,7 @@ func GetBlogViewCountsBatch(blogIDs []int) (map[int]int64, error) {
 	if err != nil && err != redis.Nil {
 		logger.Logger.Error("Failed to execute Redis pipeline for batch view counts", zap.Error(err))
 		// 回退：尝试从MySQL获取单个计数
-		return getBlogViewCountsFromMySQL(blogIDs)
+		return s.getBlogViewCountsFromMySQL(ctx, blogIDs)
 	}
 
 	// 解析结果
@@ -209,7 +216,7 @@ func GetBlogViewCountsBatch(blogIDs []int) (map[int]int64, error) {
 			}
 		} else if err == redis.Nil {
 			// 在Redis中未找到，从MySQL获取
-			count, err := getBlogViewCountFromMySQL(blogID)
+			count, err := s.getBlogViewCountFromMySQL(ctx, blogID)
 			if err == nil {
 				result[blogID] = count
 			}
@@ -220,7 +227,7 @@ func GetBlogViewCountsBatch(blogIDs []int) (map[int]int64, error) {
 }
 
 // getBlogViewCountsFromMySQL 从MySQL获取多个博客的浏览量
-func getBlogViewCountsFromMySQL(blogIDs []int) (map[int]int64, error) {
+func (s *CounterService) getBlogViewCountsFromMySQL(ctx context.Context, blogIDs []int) (map[int]int64, error) {
 	result := make(map[int]int64)
 
 	var blogCounts []struct {
@@ -228,7 +235,7 @@ func getBlogViewCountsFromMySQL(blogIDs []int) (map[int]int64, error) {
 		ViewCount int64 `json:"view_count"`
 	}
 
-	err := db.GetMysqlConn().
+	err := s.mysqlDB.
 		Model(&models.Blog{}).
 		Select("id, view_count").
 		Where("id IN ?", blogIDs).
@@ -247,12 +254,12 @@ func getBlogViewCountsFromMySQL(blogIDs []int) (map[int]int64, error) {
 }
 
 // getBlogViewCountFromMySQL 从MySQL获取单个博客的浏览量
-func getBlogViewCountFromMySQL(blogID int) (int64, error) {
+func (s *CounterService) getBlogViewCountFromMySQL(ctx context.Context, blogID int) (int64, error) {
 	var blog struct {
 		ViewCount int64 `json:"view_count"`
 	}
 
-	err := db.GetMysqlConn().
+	err := s.mysqlDB.
 		Model(&models.Blog{}).
 		Select("view_count").
 		Where("id = ?", blogID).
@@ -266,7 +273,7 @@ func getBlogViewCountFromMySQL(blogID int) (int64, error) {
 }
 
 // extractBlogIDFromKey 从Redis键中提取博客ID
-func extractBlogIDFromKey(key string) int {
+func (s *CounterService) extractBlogIDFromKey(key string) int {
 	var blogID int
 	_, err := fmt.Sscanf(key, "blog:view:%d", &blogID)
 	if err != nil {

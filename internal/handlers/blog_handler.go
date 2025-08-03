@@ -40,7 +40,8 @@ func CreateBlog(ctx *gin.Context) {
 		return
 	}
 
-	blog, err := services.CreateBlog(&req, int(authorID))
+	blogService := services.GetBlogService()
+	blog, err := blogService.CreateBlog(ctx, &req, int(authorID))
 	if err != nil {
 		response.InternalServerError(ctx)
 		return
@@ -60,7 +61,8 @@ func GetBlogByID(ctx *gin.Context) {
 		return
 	}
 
-	blog, err := services.GetBlogByID(id)
+	blogService := services.GetBlogService()
+	blog, err := blogService.GetBlogByID(ctx, id)
 	if err != nil {
 		response.NotFound(ctx)
 		return
@@ -85,7 +87,8 @@ func GetBlogs(ctx *gin.Context) {
 		}
 	}
 
-	result, err := services.GetBlogs(page, limit, status)
+	blogService := services.GetBlogService()
+	result, err := blogService.GetBlogs(ctx, page, limit, status)
 	if err != nil {
 		response.InternalServerError(ctx)
 		return
@@ -108,7 +111,8 @@ func GetBlogsByAuthor(ctx *gin.Context) {
 	page, _ := strconv.Atoi(ctx.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(ctx.DefaultQuery("limit", "10"))
 
-	result, err := services.GetBlogsByAuthor(authorID, page, limit)
+	blogService := services.GetBlogService()
+	result, err := blogService.GetBlogsByAuthor(ctx, authorID, page, limit)
 	if err != nil {
 		response.InternalServerError(ctx)
 		return
@@ -141,7 +145,8 @@ func UpdateBlog(ctx *gin.Context) {
 		return
 	}
 
-	blog, err := services.UpdateBlog(id, &req)
+	blogService := services.GetBlogService()
+	blog, err := blogService.UpdateBlog(ctx, id, &req)
 	if err != nil {
 		response.InternalServerError(ctx)
 		return
@@ -161,7 +166,8 @@ func DeleteBlog(ctx *gin.Context) {
 		return
 	}
 
-	if err := services.DeleteBlog(id); err != nil {
+	blogService := services.GetBlogService()
+	if err := blogService.DeleteBlog(ctx, id); err != nil {
 		response.InternalServerError(ctx)
 		return
 	}
@@ -174,7 +180,8 @@ func DeleteBlog(ctx *gin.Context) {
 POST /api/v1/blogs/sync-view-counts
 */
 func SyncBlogViewCounts(ctx *gin.Context) {
-	if err := services.SyncBlogViewCountsToMySQL(); err != nil {
+	counterService := services.GetCounterService()
+	if err := counterService.SyncBlogViewCountsToMySQL(ctx); err != nil {
 		response.InternalServerError(ctx)
 		return
 	}

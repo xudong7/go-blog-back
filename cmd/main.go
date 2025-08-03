@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"go-blog-back/internal/config"
 	"go-blog-back/internal/middlewares"
 	"go-blog-back/internal/routes"
@@ -32,7 +33,8 @@ func main() {
 	routes.RegisterSearchRoutes(r)
 
 	// Start blog view count sync service
-	services.StartBlogViewCountSync()
+	syncService := services.GetSyncService()
+	syncService.StartBlogViewCountSync(context.Background())
 
 	logger.Logger.Info("Server starting on port 8080")
 	if err := r.Run(":8080"); err != nil {

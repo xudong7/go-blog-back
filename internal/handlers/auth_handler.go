@@ -25,7 +25,8 @@ func Register(c *gin.Context) {
 		return
 	}
 
-	result, err := services.RegisterUser(&req)
+	authService := services.GetAuthService()
+	result, err := authService.RegisterUser(c, &req)
 	if err != nil {
 		response.BadRequest(c, err.Error())
 		return
@@ -53,7 +54,8 @@ func VerifyEmail(c *gin.Context) {
 		return
 	}
 
-	result, err := services.VerifyEmail(&req)
+	authService := services.GetAuthService()
+	result, err := authService.VerifyEmail(c, &req)
 	if err != nil {
 		response.BadRequest(c, err.Error())
 		return
@@ -79,7 +81,8 @@ func Login(c *gin.Context) {
 		return
 	}
 
-	result, err := services.LoginUser(&req)
+	authService := services.GetAuthService()
+	result, err := authService.LoginUser(c, &req)
 	if err != nil {
 		response.BadRequest(c, err.Error())
 		return

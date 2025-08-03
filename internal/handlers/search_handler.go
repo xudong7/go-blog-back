@@ -1,7 +1,7 @@
 package handlers
 
 import (
-	"go-blog-back/internal/search"
+	"go-blog-back/internal/services/search"
 	"go-blog-back/pkg/response"
 	"strconv"
 
