@@ -1,0 +1,9 @@
+# 臨時文件
+tmp/
+
+# 實際配置文件
+cmd/config/common.yml
+
+# 可執行文件
+bin/
+main
